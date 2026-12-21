@@ -9,6 +9,7 @@ import android.content.Intent
 import android.location.Location
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -23,6 +24,8 @@ class LocationService : Service() {
     private lateinit var client: FusedLocationProviderClient
     private lateinit var callback: LocationCallback
     private var requested = false
+    /** Keeps the CPU awake during a trip, so phones don't pause GPS (pauses make km too low) */
+    private var wake: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -62,6 +65,13 @@ class LocationService : Service() {
             return START_NOT_STICKY
         }
 
+        if (wake == null) {
+            wake = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "TripTracker:trip").apply {
+                    setReferenceCounted(false)
+                    acquire(16 * 3600_000L)
+                }
+        }
         if (!requested) {
             val req = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000L)
                 .setMinUpdateIntervalMillis(3000L)
@@ -79,6 +89,7 @@ class LocationService : Service() {
     private fun stopTracking() {
         if (requested) client.removeLocationUpdates(callback)
         requested = false
+        releaseWake()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -86,7 +97,13 @@ class LocationService : Service() {
     override fun onDestroy() {
         if (requested) client.removeLocationUpdates(callback)
         requested = false
+        releaseWake()
         super.onDestroy()
+    }
+
+    private fun releaseWake() {
+        wake?.let { if (it.isHeld) it.release() }
+        wake = null
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

@@ -17,6 +17,9 @@ data class Stop(val lat: Double, val lng: Double, val start: Long, var end: Long
     val durationMs get() = end - start
 }
 
+/** GPS was missing between two points. The server replaces this straight line with the road distance. */
+data class Gap(val lat1: Double, val lng1: Double, val lat2: Double, val lng2: Double, val m: Double, val t: Long)
+
 /** Holds all trip data. Used by both the Service and the Activity. */
 object TripStore {
 
@@ -33,10 +36,15 @@ object TripStore {
     const val MIN_TRIP_FOR_AUTO_END_MS = 60 * 60 * 1000L   // 1 hour
     /** Ignore small GPS drift when adding distance */
     private const val MIN_MOVE_M = 25.0
-    /** When a stop is confirmed, only drift within this radius is removed */
-    private const val SETTLE_M = 150.0
+    /** At a stop, GPS wobble smaller than this is not counted as km (moving further is counted) */
+    private const val SETTLE_M = 100.0
     /** Jumps faster than this are GPS errors (≈250 km/h) */
     private const val MAX_SPEED_MS = 70.0
+    /** No GPS for this long, then this far away = a gap (the server adds the road distance) */
+    private const val GAP_MS = 60_000L
+    private const val GAP_MIN_M = 300.0
+    /** Slower than this on average across a long gap = the person was stopped, not driving */
+    private const val STOPPED_SPEED_MS = 2.0
 
     var tracking = false
     var startTime = 0L
@@ -44,8 +52,12 @@ object TripStore {
     var points = ArrayList<Pt>()
     var distanceM = 0.0
     var stops = ArrayList<Stop>()
+    var gaps = ArrayList<Gap>()
     var currentStop: Stop? = null
     var lastAutoEnded = false
+    /** Odometer (meter) reading typed at START, and the photo file */
+    var startOdo: Double? = null
+    var startOdoPhoto: String? = null
 
     private var startPt: Pt? = null
     private var leftStart = false   // true once the user moved > START_ZONE_M from start
@@ -59,13 +71,14 @@ object TripStore {
     private var lastLiveSave = 0L
 
     /** Start a new trip */
-    fun begin(c: Context) {
+    fun begin(c: Context?, odo: Double? = null, odoPhoto: String? = null) {
         tracking = true
         startTime = System.currentTimeMillis()
         endTime = 0L
         points = ArrayList()
         distanceM = 0.0
         stops = ArrayList()
+        gaps = ArrayList()
         currentStop = null
         startPt = null
         leftStart = false
@@ -74,7 +87,10 @@ object TripStore {
         anchorIdx = 0
         lastFix = null
         lastAutoEnded = false
+        startOdo = odo
+        startOdoPhoto = odoPhoto
         saveLive(c, force = true)
+        if (c != null) Attendance.onTripStart(c, startTime)
     }
 
     /** For the timer: running time while tracking, fixed duration once ended */
@@ -88,7 +104,7 @@ object TripStore {
      * New GPS fix. Returns true when the user is back at the start point
      * and the trip should end automatically.
      */
-    fun add(c: Context, lat: Double, lng: Double, accuracy: Float, t: Long): Boolean {
+    fun add(c: Context?, lat: Double, lng: Double, accuracy: Float, t: Long): Boolean {
         if (!tracking) return false
         val p = Pt(lat, lng, t)
 
@@ -113,8 +129,6 @@ object TripStore {
                 saveLive(c)
                 return false
             }
-            // Just left the start area: start counting from the start point,
-            // and don't treat the waiting time at the start as a stop
             leftStart = true
             anchor = p
             anchorDist = distanceM
@@ -122,44 +136,40 @@ object TripStore {
             lastFix = p
         }
 
+        val prev = lastFix ?: last
         val a = anchor ?: last.also { anchor = it; anchorDist = distanceM; anchorIdx = points.size - 1 }
         val inCluster = dist(a, p) <= STOP_RADIUS_M
+        var changed = false
 
+        // ----- Stops (where and how long). These only label the day, they don't stop km counting.
         if (inCluster) {
-            val prev = lastFix ?: a
-            lastFix = p
-            if (currentStop == null && t - a.t >= MIN_STOP_MS) {
+            // 10 min in the 500 m area, or no fixes for 10 min (phone asleep)
+            if (currentStop == null && (t - a.t >= MIN_STOP_MS || t - prev.t >= MIN_STOP_MS)) {
                 confirmStop(a, t, p)
-                saveLive(c, force = true)
+                changed = true
             }
-            if (currentStop != null) {
-                // Stopped: distance does not increase
-                currentStop!!.end = t
-                saveLive(c)
-                return checkHome(p)
-            }
-            // No fixes for a long time (phone asleep) -> also a stop
-            if (t - prev.t >= MIN_STOP_MS) {
-                confirmStop(a, t, p)
-                saveLive(c, force = true)
-                return checkHome(p)
-            }
+            currentStop?.end = t
         } else {
-            // Left the 500 m area
-            val prev = lastFix ?: a
-            if (currentStop == null && t - prev.t >= MIN_STOP_MS) {
-                // No updates in between, but stayed there long enough
+            // Left the 500 m area. A long silence before that was a stop only if the
+            // average speed over it was walking speed (otherwise the person was driving)
+            if (currentStop == null && t - prev.t >= MIN_STOP_MS && speed(prev, p) < STOPPED_SPEED_MS) {
                 confirmStop(a, t, prev)
+                changed = true
             }
             currentStop?.let { it.end = maxOf(it.end, prev.t) }
             currentStop = null
         }
 
-        // Add distance (ignore small drift)
-        val minMove = max(MIN_MOVE_M, accuracy.toDouble())
+        // ----- Distance. Counted whenever the person really moves, also inside a stop area.
         val lastAccepted = points[points.size - 1]
         val d = dist(lastAccepted, p)
-        if (d >= minMove) {
+        val minMove = max(MIN_MOVE_M, accuracy.toDouble())
+        // While stopped, GPS wobbles around; only a real move away from the last counted point is km
+        val moving = d >= (if (currentStop != null) max(SETTLE_M, 2.5 * accuracy) else minMove)
+        if (moving) {
+            if (t - prev.t > GAP_MS && d > GAP_MIN_M) {
+                gaps.add(Gap(lastAccepted.lat, lastAccepted.lng, lat, lng, d, t))
+            }
             distanceM += d
             points.add(p)
         }
@@ -170,12 +180,14 @@ object TripStore {
             anchorIdx = points.size - 1
         }
         lastFix = p
-        saveLive(c)
+        saveLive(c, force = changed)
         return checkHome(p)
     }
 
+    private fun speed(a: Pt, b: Pt) = dist(a, b) / max(1.0, (b.t - a.t) / 1000.0)
+
     /**
-     * Confirm a stop. Remove only the GPS-drift distance within 150 m of the stop,
+     * Confirm a stop. Remove only the GPS-drift distance near the stop,
      * keeping the real route that led there.
      */
     private fun confirmStop(a: Pt, now: Long, here: Pt) {
@@ -186,6 +198,7 @@ object TripStore {
         distanceM = max(0.0, distanceM - drift)
         while (points.size > i + 1) points.removeAt(points.size - 1)
         val center = points[i]
+        gaps.removeAll { it.t > center.t }
         val s = Stop(center.lat, center.lng, a.t, now)
         stops.add(s)
         currentStop = s
@@ -200,14 +213,14 @@ object TripStore {
     }
 
     /** End and save the trip. Does nothing if called again. */
-    fun finish(c: Context, auto: Boolean = false) {
+    fun finish(c: Context, auto: Boolean = false, endOdo: Double? = null, endOdoPhoto: String? = null) {
         if (!tracking) return
         tracking = false
         endTime = System.currentTimeMillis()
         currentStop?.let { it.end = endTime }
         currentStop = null
         lastAutoEnded = auto
-        saveTrip(c, auto)
+        saveTrip(c, auto, endOdo, endOdoPhoto)
         clearLive(c)
     }
 
@@ -253,6 +266,22 @@ object TripStore {
         return arr
     }
 
+    fun gapsJson(list: List<Gap>): JSONArray {
+        val arr = JSONArray()
+        for (g in list) arr.put(JSONArray().put(g.lat1).put(g.lng1).put(g.lat2).put(g.lng2).put(g.m).put(g.t))
+        return arr
+    }
+
+    private fun parseGaps(arr: JSONArray?): ArrayList<Gap> {
+        val out = ArrayList<Gap>()
+        if (arr == null) return out
+        for (i in 0 until arr.length()) {
+            val g = arr.getJSONArray(i)
+            out.add(Gap(g.getDouble(0), g.getDouble(1), g.getDouble(2), g.getDouble(3), g.getDouble(4), g.getLong(5)))
+        }
+        return out
+    }
+
     fun parseStops(arr: JSONArray?): List<Stop> {
         val out = ArrayList<Stop>()
         if (arr == null) return out
@@ -265,7 +294,7 @@ object TripStore {
 
     /** Save the finished trip to the permanent list. */
     @Synchronized
-    private fun saveTrip(c: Context, auto: Boolean) {
+    private fun saveTrip(c: Context, auto: Boolean, endOdo: Double?, endOdoPhoto: String?) {
         if (points.size < 2 && stops.isEmpty()) return
         val arr = loadArray(c)
         val o = JSONObject()
@@ -274,11 +303,35 @@ object TripStore {
         o.put("km", distanceM / 1000.0)
         o.put("pts", ptsJson(points))
         o.put("stops", stopsJson(stops))
+        o.put("gaps", gapsJson(gaps))
         o.put("auto", auto)
         o.put("email", Session.email(c) ?: "")
         o.put("synced", false)
+        startOdo?.let { o.put("startOdo", it) }
+        startOdoPhoto?.let { o.put("startOdoPhoto", it) }
+        endOdo?.let { o.put("endOdo", it) }
+        endOdoPhoto?.let { o.put("endOdoPhoto", it) }
+        // Manual END already asked for the end reading. Auto END asks when the app is opened.
+        o.put("odoDone", !auto)
         arr.put(o)
         prefs(c).edit().putString("list", arr.toString()).apply()
+    }
+
+    /** Trip has a start reading but the end reading was not asked yet (trip ended automatically) */
+    fun needsEndOdo(o: JSONObject) = o.has("startOdo") && !o.has("endOdo") && !o.optBoolean("odoDone", true)
+
+    /** End reading typed later. odo = null means "no reading". */
+    @Synchronized
+    fun setEndOdo(c: Context, start: Long, odo: Double?, photo: String?) {
+        val arr = loadArray(c)
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optLong("start") != start) continue
+            if (odo != null) o.put("endOdo", odo)
+            if (photo != null) o.put("endOdoPhoto", photo)
+            o.put("odoDone", true)
+        }
+        prefs(c).edit().putString("list", arr.toString()).commit()
     }
 
     /** Mark a trip as uploaded to the Google Sheet. */
@@ -297,7 +350,8 @@ object TripStore {
 
     // ===== Persist the running trip (in case Android kills the app) =====
 
-    fun saveLive(c: Context, force: Boolean = false) {
+    fun saveLive(c: Context?, force: Boolean = false) {
+        if (c == null) return
         val now = System.currentTimeMillis()
         if (!force && now - lastLiveSave < 20_000) return
         lastLiveSave = now
@@ -307,10 +361,13 @@ object TripStore {
         o.put("dist", distanceM)
         o.put("pts", ptsJson(points))
         o.put("stops", stopsJson(stops))
+        o.put("gaps", gapsJson(gaps))
         o.put("cur", if (currentStop != null) stops.indexOf(currentStop) else -1)
         o.put("left", leftStart)
         o.put("aDist", anchorDist)
         o.put("aIdx", anchorIdx)
+        startOdo?.let { o.put("startOdo", it) }
+        startOdoPhoto?.let { o.put("startOdoPhoto", it) }
         anchor?.let { o.put("anchor", ptsJson(listOf(it))) }
         startPt?.let { o.put("sp", ptsJson(listOf(it))) }
         lastFix?.let { o.put("lf", ptsJson(listOf(it))) }
@@ -318,6 +375,13 @@ object TripStore {
     }
 
     fun hasLiveTrip(c: Context) = prefs(c).getString("live", null) != null
+
+    /** Start time of the unfinished trip (also when the app was killed), or null */
+    fun runningSince(c: Context): Long? {
+        if (tracking) return startTime
+        val s = prefs(c).getString("live", null) ?: return null
+        return try { JSONObject(s).getLong("start") } catch (e: Exception) { null }
+    }
 
     fun clearLive(c: Context) {
         prefs(c).edit().remove("live").apply()
@@ -344,6 +408,7 @@ object TripStore {
                 points.add(Pt(p.getDouble(0), p.getDouble(1), p.getLong(2)))
             }
             stops = ArrayList(parseStops(o.optJSONArray("stops")))
+            gaps = parseGaps(o.optJSONArray("gaps"))
             val cur = o.optInt("cur", -1)
             currentStop = if (cur in stops.indices) stops[cur] else null
             leftStart = o.optBoolean("left", false)
@@ -352,6 +417,8 @@ object TripStore {
             anchor = onePt(o, "anchor")
             startPt = onePt(o, "sp")
             lastFix = onePt(o, "lf")
+            startOdo = if (o.has("startOdo")) o.getDouble("startOdo") else null
+            startOdoPhoto = if (o.has("startOdoPhoto")) o.getString("startOdoPhoto") else null
             lastAutoEnded = false
             tracking = true
             true

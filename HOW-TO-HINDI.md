@@ -3,6 +3,8 @@
 Background me location capture karti hai — screen band ho ya app minimize ho, phir bhi.
 Start/End time, poora rasta map par, total km, **kahan kahan ruke aur kitni der** — sab milta hai.
 
+> **Report, 9:30 Leave aur Expense ka setup: `NAYA-SETUP-HINDI.md` dekhein.**
+
 ## Naya kya hai (is version me)
 1. **Timer bug theek** — END dabane ke baad timer ruk jata hai.
 2. **Ek jagah ruke to km nahi badhega** — GPS ki hilne-dulne wali galti filter hoti hai.
@@ -10,9 +12,8 @@ Start/End time, poora rasta map par, total km, **kahan kahan ruke aur kitni der*
    Trip ke dauran upar peeli line me dikhta hai "Aap yahan 25 min se ruke hain".
    Purani trip par tap karein → map par har Stop ka marker + list: kab pahunche, kab nikle,
    kitni der ruke, aur jagah ka naam.
-4. **Auto END** — jahan se trip start ki thi, wahan (500 m ke andar) wapas aate hi trip apne aap
-   khatam ho jati hai. (Pehle start se kam se kam 800 m door jana zaroori hai, warna start
-   karte hi band ho jati.)
+4. **Auto END** — jahan se trip start ki thi, wahan (100 m ke andar) wapas aate hi trip apne aap
+   khatam ho jati hai. (START ke kam se kam 1 ghante baad.)
 5. **Auto UPDATE** — ab code badlo aur GitHub par daalo, sabke phone me app khud "Naya update aaya
    hai" bolegi. Uninstall/dobara install nahi karna padega, purani trips bhi safe rahengi.
 6. Phone ne app band kar di to adhoori trip wapas chalu ho jati hai.

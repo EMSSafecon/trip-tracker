@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<!-- Same file in two places: app/src/main/assets/report.html (phone app) and Apps Script "Report" (browser). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<base target="_top">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trip Report</title>
+<style>
+:root{--bg:#0F172A;--card:#1E293B;--line:#334155;--text:#F1F5F9;--mut:#94A3B8;--blue:#38BDF8;--green:#4ADE80;--amber:#FBBF24;--red:#F87171;--violet:#C4B5FD}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{background:var(--bg);color:var(--text);font:15px/1.45 Roboto,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+a{color:var(--blue)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px;display:flex;align-items:center;gap:8px}
+header h1{font-size:18px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ic{background:none;border:0;min-width:44px;height:44px;font-size:22px;border-radius:10px}
+main{max-width:760px;margin:0 auto;padding:12px 14px 40px}
+.bar{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+.bar b{flex:1;text-align:center;font-size:17px}
+.bar .ic{background:var(--card)}
+.fld{display:block;margin-top:14px}
+.fld>span,.lab{display:block;color:var(--mut);font-size:13px;margin-bottom:5px}
+input,select{width:100%;min-height:46px;background:var(--bg);border:1px solid #475569;border-radius:10px;padding:9px 12px;color-scheme:dark}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.two .fld{margin:0}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);background:var(--card);border-radius:14px;padding:12px 4px;margin-bottom:14px;text-align:center}
+.sum b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.sum span{color:var(--mut);font-size:12px}
+.day{display:grid;grid-template-columns:46px 1fr auto;gap:4px 12px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:12px 2px;align-items:start}
+.day .d{text-align:center;line-height:1.15}
+.day .d b{display:block;font-size:20px}
+.day .d span{color:var(--mut);font-size:12px}
+.day .w{min-width:0}
+.day .w div{overflow-wrap:anywhere}
+.day .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.mut{color:var(--mut);font-size:13px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border:1px solid currentColor;border-radius:6px;padding:0 7px;line-height:20px}
+.HQ{color:var(--blue)}.EX{color:var(--green)}.OS{color:var(--violet)}.Leave,.Rejected{color:var(--red)}.Off,.No{color:var(--mut)}
+.Late,.Pending{color:var(--amber)}.Approved,.Final{color:var(--green)}.Run{color:var(--amber)}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:14px}
+.card h2{font-size:16px;margin-bottom:8px}
+.tl{list-style:none;padding:0 0 0 20px;position:relative}
+.tl::before{content:"";position:absolute;left:5px;top:8px;bottom:14px;width:2px;background:var(--line)}
+.tl li{position:relative;padding-bottom:14px;overflow-wrap:anywhere}
+.tl li::before{content:"";position:absolute;left:-20px;top:5px;width:12px;height:12px;border-radius:50%;background:var(--amber);box-shadow:0 0 0 3px var(--card)}
+.tl li.s::before{background:var(--green)}.tl li.e::before{background:var(--red)}
+.btn{width:100%;min-height:48px;border-radius:12px;border:1px solid #475569;background:none;font-weight:600;margin-top:10px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--text)}
+.btn.p{background:var(--blue);border-color:var(--blue);color:#082F49}
+.btn:disabled{opacity:.5}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{flex:1 1 auto;min-height:44px;padding:0 12px;border-radius:10px;border:1px solid #475569;background:var(--bg)}
+.chips button[aria-pressed=true]{background:#0C4A6E;border-color:var(--blue);font-weight:600}
+.bill{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.row{display:flex;gap:8px;align-items:center}
+.row>*{flex:1;min-width:0}
+.row>.ic{flex:0 0 44px;color:var(--mut)}
+.tot{width:100%;border-collapse:collapse;margin-top:16px;font-variant-numeric:tabular-nums}
+.tot td{padding:5px 0}.tot td:last-child{text-align:right}
+.tot tr:last-child td{border-top:1px solid var(--line);font-weight:700;font-size:18px;padding-top:9px}
+.msg{border-left:3px solid var(--amber);background:var(--card);padding:10px 12px;border-radius:0 10px 10px 0;margin-bottom:12px}
+.msg.bad{border-color:var(--red)}.msg.ok{border-color:var(--green)}
+details{margin-top:14px}summary{color:var(--blue);min-height:32px;cursor:pointer}
+.photo{position:relative;overflow:hidden}.photo input{position:absolute;inset:0;opacity:0;min-height:0;height:100%}
+.photo:focus-within{outline:2px solid var(--blue)}
+.login{max-width:380px;margin:12vh auto 0}
+</style>
+</head>
+<body>
+<header id="head"><button class="ic" id="back" aria-label="Back">←</button><h1 id="title">Trip Report</h1><button class="ic" id="reload" aria-label="Refresh">⟳</button></header>
+<main id="main"></main>
+<script>
+// CALC-START
+var HQ_LIMIT_KM = 20;   // day km up to this = HQ, more = EX-HQ
+var OS_AWAY_KM = 20;    // day ended farther than this from the HQ location = OS (outstation)
+
+var KM_SOURCE = 'METER'; // 'METER' = meter reading when every trip of the day has one, otherwise GPS. 'GPS' = always GPS.
+var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) -> shown as a warning
+
+function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
+function has(v) { return v !== '' && v !== null && v !== undefined && isFinite(Number(v)); }
+
+/** GPS km of a trip (road corrected when the server has done it) */
+function tripGpsKm(t) { return r2(has(t.roadKm) ? t.roadKm : t.km); }
+
+/** trips = [{km, roadKm, meterKm}] of one day */
+function dayKm(trips) {
+  var gps = 0, meter = 0, allMeter = trips.length > 0;
+  trips.forEach(function (t) {
+    gps += tripGpsKm(t);
+    if (has(t.meterKm)) meter += Number(t.meterKm); else allMeter = false;
+  });
+  gps = r2(gps);
+  meter = allMeter ? r2(meter) : null;
+  var useMeter = KM_SOURCE === 'METER' && meter !== null;
+  return { km: useMeter ? meter : gps, gps: gps, meter: meter, source: useMeter ? 'Meter' : 'GPS',
+           warn: meter !== null && Math.abs(meter - gps) > Math.max(3, gps * METER_DIFF_PCT / 100) };
+}
+
+/** km = total of the day, endAwayKm = straight-line distance from HQ where the day ended (null = unknown) */
+function autoWorkingStatus(km, endAwayKm) {
+  if (endAwayKm !== null && endAwayKm !== undefined && endAwayKm > OS_AWAY_KM) return 'OS';
+  return km > HQ_LIMIT_KM ? 'EX-HQ' : 'HQ';
+}
+
+/** rates = {bike, carDiesel, carCng, carPetrol, daHQ, daEXHQ, daOS} for the person's designation */
+function farePerKm(rates, mode) {
+  var m = String(mode || '').toLowerCase().replace(/\s/g, '');
+  var key = { 'bike': 'bike', 'car(diesel)': 'carDiesel', 'car(cng)': 'carCng', 'car(petrol)': 'carPetrol' }[m];
+  return key && rates ? Number(rates[key]) || 0 : 0;
+}
+
+function daFor(rates, ws) {
+  var v = rates ? rates[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]] : '';
+  return v === '' || v === null || v === undefined ? null : Number(v);
+}
+
+/** i = {km, travelMode, workingStatus, meetingAllow, nightTravel, publicTransport, bills: [{amt}]} */
+function calcExpense(i, rates) {
+  var da = daFor(rates, i.workingStatus);
+  var fare = r2(r2(i.km) * farePerKm(rates, i.travelMode));
+  var bills = r2((i.bills || []).reduce(function (a, b) { return a + (Number(b.amt) || 0); }, 0));
+  return {
+    travelFare: fare, da: da, billsTotal: bills,
+    grandTotal: r2(fare + (da || 0) + r2(i.meetingAllow) + r2(i.nightTravel) + r2(i.publicTransport) + bills)
+  };
+}
+// CALC-END
+
+// ------------------------------------------------------------------ connection: phone app or browser
+var APP = !!window.Android, waiting = {}, seq = 0, token = null;
+window.__cb = function (id, text) {
+  var f = waiting[id]; delete waiting[id];
+  if (f) { var r; try { r = JSON.parse(text); } catch (e) { r = { ok: false, error: 'Unexpected reply' }; } f(r); }
+};
+function call(action, data, done) {
+  data = data || {};
+  if (APP) { var id = ++seq; waiting[id] = done; window.Android.call(id, action, JSON.stringify(data)); return; }
+  data.token = token;
+  google.script.run.withSuccessHandler(done)
+    .withFailureHandler(function (e) { done({ ok: false, error: e.message || 'No connection' }); })
+    .webCall(action, data);
+}
+
+// ------------------------------------------------------------------ helpers
+var MODES = ['Bike', 'Car (Diesel)', 'Car (CNG)', 'Car (Petrol)', 'Public Transport'];
+var MON = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+var WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function $(id) { return document.getElementById(id); }
+function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function p2(n) { return (n < 10 ? '0' : '') + n; }
+function key(d) { return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }
+function keyDate(k) { var p = k.split('-'); return new Date(+p[0], p[1] - 1, +p[2]); }
+function niceDate(k) { var d = keyDate(k); return WD[d.getDay()] + ', ' + d.getDate() + ' ' + MON[d.getMonth()] + ' ' + d.getFullYear(); }
+function time(ms) { var d = new Date(ms), h = d.getHours(); return (h % 12 || 12) + ':' + p2(d.getMinutes()) + (h < 12 ? ' AM' : ' PM'); }
+function dur(ms) { var m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; }
+function rs(v) { return '₹' + (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
+function kms(v) { return (Number(v) || 0).toFixed(1) + ' km'; }
+function nn(v) { return v === '' || v == null ? null : Number(v); }
+function away(a, b, c, d) {
+  var r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
+  return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a * r) * Math.cos(c * r) * y * y));
+}
+function coords(lat, lng) { return lat == null ? 'Place not known' : Number(lat).toFixed(4) + ', ' + Number(lng).toFixed(4); }
+function brief(addr) {
+  if (/^-?\d+\.\d+, /.test(addr || '')) return '';
+  var p = String(addr || '').split(',').map(function (x) { return x.trim(); })
+    .filter(function (x) { return x && x !== 'India' && !/^[0-9A-Z]{4,8}\+/.test(x); });
+  if (p.length > 1 && /\d{6}$/.test(p[p.length - 1])) p.pop();
+  return p.slice(-2).join(', ');
+}
+
+// ------------------------------------------------------------------ data
+var now = new Date(), S = { y: now.getFullYear(), m: now.getMonth(), who: '', open: null, note: '', loading: false };
+var L = { trips: [], attendance: [] }, R = null, F = null, loadNo = 0;
+
+function load() {
+  var no = ++loadNo, from = key(new Date(S.y, S.m, 1)), to = key(new Date(S.y, S.m + 1, 0));
+  S.loading = true; S.note = '';
+  var net = function () {
+    call('report', { from: from, to: to }, function (r) {
+      if (no !== loadNo) return;
+      S.loading = false;
+      if (r.ok) R = r;
+      else if (r.auth === false && !APP) { token = null; return login(r.error); }
+      else S.note = APP ? 'Showing what is saved on this phone. ' + (r.error || '') : r.error;
+      if (F && F.dirty) return;              // don't wipe a form that is being filled
+      F = null; draw();
+    });
+  };
+  R = null; draw();
+  if (APP) call('local', {}, function (r) { if (no !== loadNo) return; L = r; if (!S.who) S.who = L.email; draw(); net(); });
+  else net();
+}
+
+function me() { return (R && R.email) || L.email || ''; }
+function profile() { return (R && R.profile) || L.profile || null; }
+function people() { return R ? R.people : [{ email: me(), name: (profile() || {}).name || me() }]; }
+function nameOf(e) { var p = people().filter(function (x) { return x.email === e; })[0]; return p ? p.name || e : e; }
+
+/** Trips on the phone and on the server, joined by start time. */
+function trips(email) {
+  var out = {}, mine = email === me();
+  if (R) R.trips.forEach(function (t) {
+    if (t.email === email) out[t.start] = Object.assign({}, t, { synced: true, onPhone: false,
+      startLat: nn(t.startLat), startLng: nn(t.startLng), endLat: nn(t.endLat), endLng: nn(t.endLng) });
+  });
+  if (mine) L.trips.forEach(function (t) {
+    if (out[t.start]) { out[t.start].onPhone = true; ['startLat','startLng','endLat','endLng'].forEach(function (k) { if (out[t.start][k] == null) out[t.start][k] = nn(t[k]); }); }
+    else out[t.start] = Object.assign({ onPhone: true }, t, { date: key(new Date(t.start)) });
+  });
+  return Object.keys(out).map(function (k) { return out[k]; }).sort(function (a, b) { return a.start - b.start; });
+}
+
+/** HQ location: saved one, otherwise the place where most trips start. */
+function base(email, list) {
+  var p = email === me() ? profile() : people().filter(function (x) { return x.email === email; })[0];
+  if (p && p.hqLat != null) return { lat: p.hqLat, lng: p.hqLng };
+  var best = null, bestN = 0, c = list.filter(function (t) { return t.startLat != null; });
+  c.forEach(function (a) {
+    var n = c.filter(function (b) { return away(a.startLat, a.startLng, b.startLat, b.startLng) <= 2; }).length;
+    if (n > bestN) { bestN = n; best = { lat: a.startLat, lng: a.startLng }; }
+  });
+  return best;
+}
+
+function days(email) {
+  var map = {}, all = trips(email), b = base(email, all), today = key(new Date());
+  var get = function (d) { return map[d] || (map[d] = { email: email, date: d, trips: [], att: null, exp: null }); };
+  for (var i = 1; i <= new Date(S.y, S.m + 1, 0).getDate(); i++) { var k = key(new Date(S.y, S.m, i)); if (k <= today) get(k); }
+  all.forEach(function (t) { if (map[t.date]) map[t.date].trips.push(t); });
+  if (R) {
+    R.attendance.forEach(function (a) { if (a.email === email && map[a.date]) map[a.date].att = a; });
+    R.expenses.forEach(function (x) { if (x.email === email && map[x.date]) map[x.date].exp = x; });
+  }
+  if (email === me()) L.attendance.forEach(function (a) { if (map[a.date]) map[a.date].att = a; });
+  var hol = (R && R.holidays) || L.holidays || [];
+  return Object.keys(map).sort().reverse().map(function (k) {
+    var d = map[k], last = d.trips[d.trips.length - 1];
+    d.dk = dayKm(d.trips);
+    d.km = d.dk.km;
+    d.running = !!L.tracking && email === me() && key(new Date(L.trackingStart)) === k;
+    d.away = b && last && last.endLat != null ? away(b.lat, b.lng, last.endLat, last.endLng) : null;
+    d.base = b;
+    d.auto = d.trips.length ? autoWorkingStatus(d.km, d.away) : '';
+    d.ws = (d.exp && d.exp.workingStatus) || d.auto;
+    d.label = d.ws || (d.running ? 'Trip running' : d.att && d.att.status === 'Leave' ? 'Leave'
+      : hol.indexOf(k) >= 0 ? 'Holiday' : keyDate(k).getDay() === 0 ? 'Weekly off' : d.att ? 'No trip saved' : 'No record');
+    d.late = !!(d.att && d.att.status === 'Late');
+    return d;
+  });
+}
+function tag(t) {
+  var c = t === 'EX-HQ' ? 'EX' : t === 'Trip running' ? 'Run' : /^(Holiday|Weekly)/.test(t) ? 'Off' : t.split(' ')[0];
+  return '<span class="tag ' + esc(c) + '">' + esc(t) + '</span>';
+}
+function placesOf(d) {
+  var out = [];
+  d.trips.forEach(function (t) {
+    (t.stops || []).forEach(function (s) { out.push(brief(s.place)); });
+    out.push(brief(t.endPlace));
+  });
+  return out.filter(function (p, i) { return p && out.indexOf(p) === i; });
+}
+
+// ------------------------------------------------------------------ screens
+function draw() {
+  $('head').hidden = false;
+  if (S.open) return drawDay();
+  F = null;
+  $('title').textContent = 'Trip Report'; $('back').hidden = !APP; $('reload').hidden = false;
+  var list = S.who === '*' ? people().reduce(function (a, p) { return a.concat(days(p.email).filter(function (d) {
+      return d.trips.length || d.att || d.exp; })); }, []).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : nameOf(a.email).localeCompare(nameOf(b.email)); })
+    : days(S.who || me());
+  var work = list.filter(function (d) { return d.trips.length; });
+  var sum = function (f) { return list.reduce(function (a, d) { return a + f(d); }, 0); };
+  var h = '<div class="bar"><button class="ic" data-a="prev" aria-label="Previous month">‹</button><b>' + MON[S.m] + ' ' + S.y +
+    '</b><button class="ic" data-a="next" aria-label="Next month"' + (S.y === now.getFullYear() && S.m === now.getMonth() ? ' disabled style="opacity:.35"' : '') + '>›</button></div>';
+  h += '<div class="two">';
+  if (people().length > 1) h += '<label class="fld"><span>Employee</span><select id="who"><option value="*">Everyone</option>' +
+    people().map(function (p) { return '<option value="' + esc(p.email) + '">' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>';
+  h += '<label class="fld"' + (people().length > 1 ? '' : ' style="grid-column:1/-1"') + '><span>Open a date</span><input type="date" id="go" max="' + key(new Date()) + '"></label></div>';
+  if (S.note) h += '<div class="msg">' + esc(S.note) + '</div>';
+  h += '<div class="sum"><div><b>' + work.length + '</b><span>Working days</span></div><div><b>' +
+    list.filter(function (d) { return d.label === 'Leave'; }).length + '</b><span>Leave</span></div><div><b>' +
+    sum(function (d) { return d.km; }).toFixed(1) + '</b><span>Total km</span></div><div><b>' +
+    rs(sum(function (d) { return d.exp ? d.exp.grandTotal : 0; })) + '</b><span>Expense</span></div></div>';
+  if (S.loading) h += '<p class="mut" role="status">Loading…</p>';
+  if (!list.length && !S.loading) h += '<p class="mut">Nothing recorded in this month.</p>';
+  h += list.map(function (d) {
+    var dt = keyDate(d.date), pl = placesOf(d), first = d.trips[0], last = d.trips[d.trips.length - 1];
+    return '<button class="day" data-d="' + d.date + '" data-e="' + esc(d.email) + '"><span class="d"><b>' + dt.getDate() + '</b><span>' + WD[dt.getDay()] + '</span></span>' +
+      '<span class="w">' + (S.who === '*' ? '<div><b>' + esc(nameOf(d.email)) + '</b></div>' : '') + '<div>' + tag(d.label) + (d.late ? ' ' + tag('Late') : '') + '</div>' +
+      (pl.length ? '<div>' + esc(pl.slice(0, 3).join(' → ') + (pl.length > 3 ? ' +' + (pl.length - 3) : '')) + '</div>' : '') +
+      (first ? '<div class="mut">' + time(first.start) + ' to ' + time(last.end) + '</div>' : '') + '</span>' +
+      '<span class="r">' + (first ? kms(d.km) + (d.dk.meter !== null ? '<br><span class="mut">Meter</span>' : '') +
+        (d.dk.warn ? '<br><span class="Late">⚠ GPS ' + kms(d.dk.gps) + '</span>' : '') : '') + (d.exp ? '<br>' + rs(d.exp.grandTotal) + '<br>' + '<span class="mut ' + esc(d.exp.state.split(' ')[0]) + '">' + esc(d.exp.state) + '</span>'
+        : first ? '<br><span class="mut">Expense not filled</span>' : '') + '</span></button>';
+  }).join('');
+  $('main').innerHTML = h;
+  if ($('who')) $('who').value = S.who || me();
+}
+
+function current() { return days(S.open.email).filter(function (d) { return d.date === S.open.date; })[0]; }
+
+function drawDay() {
+  var d = current();
+  if (!d) { S.open = null; return draw(); }
+  $('title').textContent = niceDate(d.date); $('back').hidden = false; $('reload').hidden = true;
+  var h = '';
+  if (d.email !== me()) h += '<p style="margin-bottom:10px"><b>' + esc(nameOf(d.email)) + '</b></p>';
+  if (S.note) h += '<div class="msg">' + esc(S.note) + '</div>';
+  h += '<p style="margin-bottom:12px">' + tag(d.label) + (d.late ? ' ' + tag('Late') : '') + (d.trips.length ? ' &nbsp;<b>' + kms(d.km) + '</b> <span class="mut">(' + d.dk.source + ')</span>' : '') +
+    (d.att && d.att.startedAt ? ' <span class="mut">&nbsp;Started at ' + time(d.att.startedAt) + '</span>' : '') + '</p>';
+  if (d.trips.length && d.dk.meter !== null) h += '<p class="mut" style="margin:-6px 0 12px">Meter ' + kms(d.dk.meter) + ' &nbsp;•&nbsp; GPS ' + kms(d.dk.gps) + '</p>';
+  if (d.dk.warn) h += '<div class="msg">Meter aur GPS ke km me ' + Math.round(Math.abs(d.dk.meter - d.dk.gps) / Math.max(d.dk.gps, 0.1) * 100) + '% ka farak hai. Meter ki photo check karein.</div>';
+  if (!d.trips.length) h += '<p class="mut" style="margin-bottom:14px">' + (d.running ? 'The trip is still running. It will show here after END TRIP.'
+    : d.label === 'Leave' ? 'No trip was started by 9:30 AM, so this day is marked as Leave.' : 'No trip is saved for this date.') + '</p>';
+  d.trips.forEach(function (t, i) {
+    var link = function (u, lab) { return /^https:\/\//.test(u || '') ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">' + lab + '</a>' : ''; };
+    h += '<section class="card"><h2>' + (d.trips.length > 1 ? 'Trip ' + (i + 1) + ': ' : '') + 'GPS ' + kms(tripGpsKm(t)) + ', ' + dur(t.end - t.start) + '</h2>' +
+      (has(t.startOdo) ? '<p style="margin-bottom:10px">🚗 Meter ' + esc(t.startOdo) + link(t.startOdoPhoto, 'photo') + ' → ' +
+        (has(t.endOdo) ? esc(t.endOdo) + link(t.endOdoPhoto, 'photo') + ' = <b>' + kms(t.meterKm) + '</b>' : '<span class="mut">end reading nahi</span>') + '</p>' : '') +
+      '<ol class="tl">' +
+      '<li class="s"><b>' + time(t.start) + '</b> Start<div class="mut">' + esc(t.startPlace || coords(t.startLat, t.startLng)) + '</div></li>' +
+      (t.stops || []).map(function (s) { return '<li><b>' + time(s.start) + ' to ' + time(s.end) + '</b> Stopped ' + dur(s.end - s.start) +
+        '<div class="mut">' + esc(s.place || coords(s.lat, s.lng)) + '</div></li>'; }).join('') +
+      '<li class="e"><b>' + time(t.end) + '</b> End<div class="mut">' + esc(t.endPlace || coords(t.endLat, t.endLng)) + '</div></li></ol>' +
+      (APP && t.onPhone ? '<button class="btn" data-a="map" data-s="' + t.start + '" style="margin-top:0">See route on map</button>'
+        : /^https:\/\//.test(t.route || '') ? '<a class="btn" target="_blank" rel="noopener" href="' + esc(t.route) + '" style="margin-top:0">Places on Google Maps</a>' : '') +
+      (t.synced ? '' : '<p class="mut" style="margin-top:8px">Waiting to upload</p>') + '</section>';
+  });
+  h += '<div id="exp"></div>';
+  $('main').innerHTML = h;
+  drawExpense(d);
+}
+
+function table(x, km) {
+  var row = function (a, b) { return '<tr><td>' + a + '</td><td>' + b + '</td></tr>'; };
+  return '<table class="tot">' + row('Travel fare' + (km ? ' <span class="mut">' + esc(km) + '</span>' : ''), rs(x.travelFare)) + row('DA', x.da === null ? 'Not set' : rs(x.da)) +
+    (Number(x.publicTransport) ? row('Public transport', rs(x.publicTransport)) : '') + (Number(x.meetingAllow) ? row('Meeting allowance', rs(x.meetingAllow)) : '') +
+    (Number(x.nightTravel) ? row('Night travel', rs(x.nightTravel)) : '') + (x.billsTotal ? row('Bills', rs(x.billsTotal)) : '') + row('Total', rs(x.grandTotal)) + '</table>';
+}
+
+function drawExpense(d) {
+  var box = $('exp'), x = d.exp, own = APP && d.email === me();
+  var locked = x && (!x.fromApp || x.state === 'Approved' || x.state === 'Final Submit');
+  if (x && (!own || locked || !F)) {
+    var changed = x.fromApp && d.trips.length && Math.abs(x.km - d.km) > 0.05;
+    var h = '<section class="card"><h2>Expense ' + tag(x.state) + '</h2><p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
+      (x.workingWithName ? ', with ' + esc(x.workingWithName) : '') + '</p>' +
+      (x.fromApp && d.auto && x.workingStatus !== d.auto ? '<p class="Late" style="margin-top:6px">Changed by hand. From km and location it was ' + esc(d.auto) + '.</p>' : '') + table(x) +
+      x.bills.map(function (b) { return '<p style="margin-top:8px">Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) +
+        (/^https:\/\//.test(b.photo) ? ' <a target="_blank" rel="noopener" href="' + esc(b.photo) + '">Photo</a>' : '') + '</p>'; }).join('') +
+      (changed ? '<div class="msg" style="margin-top:12px">The km changed after saving (now ' + kms(d.km) + '). Save the expense again.</div>' : '') +
+      (own && !locked ? '<button class="btn" data-a="edit">Change expense</button>' : '') + '</section>';
+    box.innerHTML = h; return;
+  }
+  if (!own || !d.trips.length) { if (d.trips.length) box.innerHTML = '<p class="mut">Expense not filled yet.</p>'; return; }
+  if (S.loading) { box.innerHTML = '<p class="mut" role="status">Loading expense…</p>'; return; }
+  if (!R) { box.innerHTML = '<p class="mut">Connect to the internet to fill the expense.</p>'; return; }
+  if (d.running) { box.innerHTML = '<p class="mut">End the running trip first, then fill the expense.</p>'; return; }
+  var p = profile();
+  if (!p) {
+    box.innerHTML = '<section class="card"><h2>Link your Emp Code</h2><p class="mut">Only once. Name, designation and HQ are filled in by themselves.</p>' +
+      '<label class="fld"><span>Emp Code</span><input id="emp" autocomplete="off"></label><div id="fmsg"></div><button class="btn p" data-a="link">Save Emp Code</button></section>';
+    return;
+  }
+  if (!F) F = x ? { ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meet: x.meetingAllow || '', night: x.nightTravel || '', withName: x.workingWithName,
+      bills: x.bills.map(function (b) { return { amt: b.amt, remark: b.remark, keep: b.photo ? b.n : 0 }; }) }
+    : { ws: d.auto, mode: MODES.indexOf(p.travelMode) >= 0 ? p.travelMode : '', pt: '', meet: '', night: '', withName: '', bills: [] };
+  var chip = function (a, v, on) { return '<button type="button" data-a="' + a + '" data-v="' + v + '" aria-pressed="' + on + '">' + v + '</button>'; };
+  var inp = function (lab, f, v, num) { return '<label class="fld"><span>' + lab + '</span><input data-f="' + f + '" value="' + esc(v) + '"' + (num ? ' type="number" inputmode="decimal" min="0" step="0.01"' : ' maxlength="200"') + '></label>'; };
+  var why = d.auto === 'OS' ? 'day ended ' + kms(d.away) + ' away from HQ' : kms(d.km) + (d.auto === 'HQ' ? ', up to ' : ', more than ') + HQ_LIMIT_KM + ' km';
+  box.innerHTML = '<section class="card"><h2>Fill expense</h2>' +
+    '<span class="lab">Working status. Selected automatically: ' + d.auto + ' (' + why + ')</span><div class="chips">' + ['HQ', 'EX-HQ', 'OS'].map(function (v) { return chip('ws', v, F.ws === v); }).join('') + '</div>' +
+    '<span class="lab" style="margin-top:14px">How did you travel?</span><div class="chips">' + MODES.map(function (v) { return chip('mode', v, F.mode === v); }).join('') + '</div>' +
+    (F.mode === 'Public Transport' ? inp('Bus / train / auto fare (₹)', 'pt', F.pt, 1) : '') +
+    F.bills.map(function (b, i) {
+      return '<div class="bill"><div class="row"><b>Bill ' + (i + 1) + '</b><button class="ic" data-a="delbill" data-i="' + i + '" aria-label="Remove bill ' + (i + 1) + '">✕</button></div>' +
+        '<div class="row"><input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Amount ₹" aria-label="Bill amount" data-b="' + i + '" data-f="amt" value="' + esc(b.amt) + '">' +
+        '<input placeholder="For what?" aria-label="Bill remark" maxlength="200" data-b="' + i + '" data-f="remark" value="' + esc(b.remark) + '"></div>' +
+        '<label class="btn photo">' + (b.photo || b.keep ? 'Photo added ✓ (change)' : 'Add bill photo') + '<input type="file" accept="image/*" data-p="' + i + '"></label></div>';
+    }).join('') + (F.bills.length < 4 ? '<button class="btn" data-a="addbill">+ Add bill</button>' : '') +
+    '<details' + (F.more || F.withName || F.meet || F.night ? ' open' : '') + '><summary data-a="more">More (only if needed)</summary>' + inp('Working with', 'withName', F.withName) +
+      inp('Meeting allowance (₹)', 'meet', F.meet, 1) + inp('Night travel (₹)', 'night', F.night, 1) +
+      (F.mode !== 'Public Transport' ? inp('Public transport (₹)', 'pt', F.pt, 1) : '') + '</details>' +
+    '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">Save expense</button></section>';
+  totals(d);
+}
+
+function totals(d) {
+  var p = profile(), i = { km: d.km, travelMode: F.mode, workingStatus: F.ws, meetingAllow: F.meet, nightTravel: F.night, publicTransport: F.pt, bills: F.bills };
+  var c = calcExpense(i, p.rates), rate = farePerKm(p.rates, F.mode);
+  $('totals').innerHTML = table(Object.assign(i, c), rate ? d.km + ' km × ₹' + rate : '') +
+    (c.da === null ? '<div class="msg bad" style="margin-top:10px">DA for ' + esc(F.ws) + ' is not set. Ask the admin to fill the Rates sheet.</div>' : '');
+}
+
+function say(t, ok) { var m = $('fmsg'); if (m) m.innerHTML = '<div class="msg ' + (ok ? 'ok' : 'bad') + '" role="alert" style="margin:12px 0 0">' + esc(t) + '</div>'; }
+
+function save(btn) {
+  var d = current();
+  if (!F.mode) return say('Choose how you travelled');
+  if (F.mode === 'Public Transport' && !(Number(F.pt) > 0)) return say('Enter the bus / train / auto fare');
+  if ([F.pt, F.meet, F.night].concat(F.bills.map(function (b) { return b.amt; })).some(function (v) { return Number(v || 0) < 0; })) return say('Amounts must be 0 or more');
+  if (F.bills.some(function (b) { return !(Number(b.amt) > 0); })) return say('Enter the amount of every bill, or remove the bill');
+  btn.disabled = true; btn.textContent = 'Saving…';
+  call('saveExpense', { date: d.date, workingStatus: F.ws, travelMode: F.mode, publicTransport: F.pt, meetingAllow: F.meet, nightTravel: F.night,
+    workingWithName: F.withName, bills: F.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
+    if (!r.ok) { btn.disabled = false; btn.textContent = 'Save expense'; return say(r.error); }
+    F = null; load();
+  });
+}
+
+function readPhoto(file, done) {
+  var img = new Image(), url = URL.createObjectURL(file);
+  img.onload = function () {
+    var k = Math.min(1, 1280 / Math.max(img.width, img.height)), c = document.createElement('canvas');
+    c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url); done(c.toDataURL('image/jpeg', 0.7));
+  };
+  img.onerror = function () { URL.revokeObjectURL(url); done(null); };
+  img.src = url;
+}
+
+function login(msg) {
+  $('head').hidden = true;
+  $('main').innerHTML = '<form class="card login" id="lf"><h2>Trip Tracker Report</h2><p class="mut">Use the same email and PIN as in the phone app.</p>' +
+    '<label class="fld"><span>Email</span><input id="em" type="email" autocomplete="username" required></label><label class="fld"><span>4-digit PIN</span><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" required></label>' +
+    '<div id="fmsg"></div><button class="btn p">Log in</button></form>';
+  if (msg) say(msg);
+  $('lf').onsubmit = function (e) {
+    e.preventDefault(); var b = this.querySelector('button'); b.disabled = true;
+    call('loginPin', { email: $('em').value, pin: $('pin').value }, function (r) {
+      if (!r.ok) { b.disabled = false; return say(r.error); }
+      token = r.token; S.who = r.email; load();
+    });
+  };
+}
+
+// ------------------------------------------------------------------ events
+function month(n) { var d = new Date(S.y, S.m + n, 1); if (d > new Date()) return; S.y = d.getFullYear(); S.m = d.getMonth(); load(); }
+/** Phone back button: true = handled here */
+window.__back = function () { if (!S.open) return false; S.open = null; F = null; draw(); scrollTo(0, S.y0 || 0); return true; };
+$('back').onclick = function () { if (!window.__back() && APP) call('close', {}, function () {}); };
+$('reload').onclick = load;
+$('main').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-d],[data-a]'); if (!b) return;
+  if (b.dataset.d) { S.y0 = scrollY; S.open = { date: b.dataset.d, email: b.dataset.e }; F = null; draw(); return scrollTo(0, 0); }
+  var a = b.dataset.a, d = S.open && current();
+  if (a === 'prev') month(-1);
+  else if (a === 'next') month(1);
+  else if (a === 'map') call('map', { start: Number(b.dataset.s) }, function () {});
+  else if (a === 'edit') { var x = d.exp; F = { dirty: true, ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meet: x.meetingAllow || '', night: x.nightTravel || '', withName: x.workingWithName,
+      bills: x.bills.map(function (q) { return { amt: q.amt, remark: q.remark, keep: q.photo ? q.n : 0 }; }) }; drawExpense(d); }
+  else if (a === 'more') F.more = !b.parentNode.open;
+  else if (a === 'ws' || a === 'mode') { F[a] = b.dataset.v; F.dirty = true; drawExpense(d); }
+  else if (a === 'addbill') { F.bills.push({ amt: '', remark: '', keep: 0 }); F.dirty = true; drawExpense(d); }
+  else if (a === 'delbill') { F.bills.splice(+b.dataset.i, 1); F.dirty = true; drawExpense(d); }
+  else if (a === 'save') save(b);
+  else if (a === 'link') {
+    if (!$('emp').value.trim()) return say('Enter your Emp Code');
+    b.disabled = true;
+    call('linkEmployee', { empCode: $('emp').value }, function (r) { b.disabled = false; if (!r.ok) return say(r.error); F = null; load(); });
+  }
+});
+$('main').addEventListener('input', function (e) {
+  var t = e.target; if (!t.dataset.f || !F) return;
+  (t.dataset.b ? F.bills[+t.dataset.b] : F)[t.dataset.f] = t.value; F.dirty = true; totals(current());
+});
+$('main').addEventListener('change', function (e) {
+  var t = e.target;
+  if (t.id === 'who') { S.who = t.value; draw(); }
+  else if (t.id === 'go' && t.value && t.value <= key(new Date())) {
+    var d = keyDate(t.value), same = d.getFullYear() === S.y && d.getMonth() === S.m;
+    S.open = { date: t.value, email: S.who && S.who !== '*' ? S.who : me() }; S.y = d.getFullYear(); S.m = d.getMonth();
+    if (same) draw(); else load();
+  } else if (t.dataset.p && t.files[0]) {
+    var b = F.bills[+t.dataset.p];
+    readPhoto(t.files[0], function (u) { if (!u) return say('This photo could not be read'); b.photo = u; b.keep = 0; F.dirty = true; drawExpense(current()); });
+  }
+});
+if (APP) load(); else login();
+</script>
+</body>
+</html>

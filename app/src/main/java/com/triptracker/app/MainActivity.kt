@@ -9,6 +9,14 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.net.Uri
+import android.provider.Settings
+import android.text.InputType
+import android.widget.EditText
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.FileProvider
+import java.io.File
 import android.preference.PreferenceManager
 import android.view.View
 import android.widget.Button
@@ -43,6 +51,17 @@ class MainActivity : AppCompatActivity() {
     private val liveStopMarkers = ArrayList<Marker>()
     private var liveStopsDrawn = -1
     private var wasTracking = false
+    private var meterDialogOpen = false
+
+    // Meter photo from the camera
+    private var photoTmp: File? = null
+    private var photoDone: ((String?) -> Unit)? = null
+    private val takePhoto = registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val f = photoTmp
+        val cb = photoDone
+        photoDone = null
+        cb?.invoke(if (ok && f != null) Photos.shrink(this, f) else null)
+    }
 
     private val tick = object : Runnable {
         override fun run() {
@@ -75,6 +94,9 @@ class MainActivity : AppCompatActivity() {
         history = findViewById(R.id.history)
 
         btn.setOnClickListener { toggle() }
+        findViewById<Button>(R.id.report).setOnClickListener {
+            startActivity(Intent(this, ReportActivity::class.java))
+        }
         findViewById<Button>(R.id.bg).setOnClickListener { requestBackground() }
         val ver = findViewById<TextView>(R.id.version)
         ver.text = "v${BuildConfig.VERSION_CODE}  •  Update check"
@@ -97,6 +119,25 @@ class MainActivity : AppCompatActivity() {
         }
         wasTracking = TripStore.tracking
         renderHistory()
+        showRequestedTrip(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        showRequestedTrip(intent)
+    }
+
+    /** "See route on map" in the report */
+    private fun showRequestedTrip(i: Intent?) {
+        val start = i?.getLongExtra("showTrip", 0L) ?: 0L
+        if (start == 0L) return
+        i?.removeExtra("showTrip")
+        if (TripStore.tracking) { toast("End the running trip to see old routes"); return }
+        val arr = TripStore.loadArray(this)
+        for (n in 0 until arr.length()) {
+            val o = arr.getJSONObject(n)
+            if (o.optLong("start") == start) { map.post { showTrip(o, showList = false) }; return }
+        }
     }
 
     override fun onResume() {
@@ -106,6 +147,9 @@ class MainActivity : AppCompatActivity() {
         handler.post(tick)
         if (!TripStore.tracking) Updater.check(this)
         updateAccount()
+        Attendance.schedule(this)
+        Attendance.check(this)
+        askPendingEndReading()
         syncTrips()
     }
 
@@ -196,28 +240,175 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun toggle() {
-        val i = Intent(this, LocationService::class.java)
         if (!TripStore.tracking) {
             if (!hasFineLocation()) { ensurePerms(); return }
-            TripStore.begin(this)
-            clearMap()
-            ContextCompat.startForegroundService(this, i)
-            wasTracking = true
+            askBattery()
+            val last = lastEndReading()
+            meterDialog(
+                "Gaadi ka meter (start)",
+                "Meter ki reading likhein, km isi se lagenge." +
+                        (if (last != null) "\nPichhli trip ki end reading: ${num(last)}" else ""),
+                min = null, ok = "▶ START"
+            ) { odo, photo -> startTrip(odo, photo) }
         } else {
-            // End the trip first (this stops the timer), then the service
-            TripStore.finish(this)
-            stopService(i)
-            wasTracking = false
-            onTripEnded(auto = false)
+            val start = TripStore.startOdo
+            if (start == null) { endTrip(null, null); return }
+            meterDialog(
+                "Gaadi ka meter (end)",
+                "Start reading: ${num(start)}   •   GPS: ${String.format(Locale.US, "%.1f", TripStore.distanceM / 1000.0)} km",
+                min = start, ok = "■ END"
+            ) { odo, photo -> endTrip(odo, photo) }
         }
+    }
+
+    private fun startTrip(odo: Double?, photo: String?) {
+        if (TripStore.tracking) return
+        TripStore.begin(this, odo, photo)
+        clearMap()
+        ContextCompat.startForegroundService(this, Intent(this, LocationService::class.java))
+        wasTracking = true
         updateButton()
         refresh()
+    }
+
+    private fun endTrip(odo: Double?, photo: String?) {
+        if (!TripStore.tracking) return
+        // End the trip first (this stops the timer), then the service
+        TripStore.finish(this, auto = false, endOdo = odo, endOdoPhoto = photo)
+        stopService(Intent(this, LocationService::class.java))
+        wasTracking = false
+        onTripEnded(auto = false)
+        updateButton()
+        refresh()
+    }
+
+    private fun num(v: Double) = if (v % 1.0 == 0.0) v.toLong().toString() else v.toString()
+
+    private fun lastEndReading(): Double? {
+        val arr = TripStore.loadArray(this)
+        for (i in arr.length() - 1 downTo 0) {
+            val o = arr.getJSONObject(i)
+            if (o.has("endOdo")) return o.getDouble("endOdo")
+        }
+        return null
+    }
+
+    /** Trip ended by itself (back at start) -> ask the end reading now */
+    private fun askPendingEndReading() {
+        if (TripStore.tracking || meterDialogOpen) return
+        val arr = TripStore.loadArray(this)
+        for (i in arr.length() - 1 downTo 0) {
+            val o = arr.getJSONObject(i)
+            if (!TripStore.needsEndOdo(o)) continue
+            val start = o.getDouble("startOdo")
+            meterDialog(
+                "Trip apne aap khatam hui",
+                "${fmtDate(o.getLong("start"))}, ${fmtTime(o.getLong("end"))} par.\nStart reading: ${num(start)}   •   GPS: " +
+                        String.format(Locale.US, "%.1f", o.optDouble("km", 0.0)) + " km\nAb meter ki end reading likhein.",
+                min = start, ok = "Save"
+            ) { odo, photo ->
+                TripStore.setEndOdo(this, o.getLong("start"), odo, photo)
+                renderHistory()
+                syncTrips()
+            }
+            return
+        }
+    }
+
+    /** Asks the meter reading (and an optional photo). odo = null when the person has no reading. */
+    private fun meterDialog(title: String, msg: String, min: Double?, ok: String, done: (Double?, String?) -> Unit) {
+        val box = LinearLayout(this)
+        box.orientation = LinearLayout.VERTICAL
+        box.setPadding(56, 8, 56, 0)
+        val input = EditText(this)
+        input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        input.hint = "Meter reading (km)"
+        val photoBtn = Button(this)
+        photoBtn.text = "📷 Meter ki photo lein"
+        box.addView(input)
+        box.addView(photoBtn)
+        var photo: String? = null
+        var finished = false
+        photoBtn.setOnClickListener {
+            capture { p ->
+                if (p != null) {
+                    Photos.delete(photo)
+                    photo = p
+                    photoBtn.text = "✓ Photo li gayi (dobara lein)"
+                }
+            }
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(msg)
+            .setView(box)
+            .setPositiveButton(ok, null)
+            .setNeutralButton("Reading nahi hai") { _, _ ->
+                finished = true
+                Photos.delete(photo)
+                done(null, null)
+            }
+            .setNegativeButton("Cancel", null)
+            .create()
+        dlg.setOnShowListener {
+            dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val v = input.text.toString().trim().toDoubleOrNull()
+                input.error = when {
+                    v == null || v < 0 -> "Reading likhein"
+                    min != null && v < min -> "Start reading (${num(min)}) se kam nahi ho sakti"
+                    min != null && v - min > 2000 -> "Ek trip me ${num(v - min)} km? Reading check karein"
+                    else -> null
+                }
+                if (input.error == null && v != null) {
+                    finished = true
+                    dlg.dismiss()
+                    done(v, photo)
+                }
+            }
+        }
+        dlg.setOnDismissListener {
+            meterDialogOpen = false
+            if (!finished) Photos.delete(photo)
+        }
+        meterDialogOpen = true
+        dlg.show()
+    }
+
+    private fun capture(done: (String?) -> Unit) {
+        try {
+            val dir = File(cacheDir, "bills").apply { mkdirs() }
+            val f = File(dir, "odo-tmp-${System.currentTimeMillis()}.jpg")
+            photoTmp = f
+            photoDone = done
+            takePhoto.launch(FileProvider.getUriForFile(this, "$packageName.files", f))
+        } catch (e: Exception) {
+            photoDone = null
+            toast("Camera nahi khul saka")
+        }
+    }
+
+    /** Battery saving pauses GPS on many phones, which makes km come out lower than the meter. */
+    private fun askBattery() {
+        val pm = getSystemService(PowerManager::class.java)
+        if (pm.isIgnoringBatteryOptimizations(packageName)) return
+        val p = getSharedPreferences("ui", MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("batteryAsked", 0L) < 3 * 86400_000L) return
+        p.edit().putLong("batteryAsked", now).apply()
+        try {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            )
+        } catch (_: Exception) {}
     }
 
     private fun onTripEnded(auto: Boolean) {
         renderHistory()
         syncTrips()
-        if (auto) toast("Back at the starting point — trip ended automatically")
+        if (auto) {
+            toast("Back at the starting point — trip ended automatically")
+            askPendingEndReading()
+        }
         // Show the trip that just ended on the map, with its stops
         val arr = TripStore.loadArray(this)
         if (arr.length() > 0) showTrip(arr.getJSONObject(arr.length() - 1), showList = TripStore.stops.isNotEmpty())
@@ -311,6 +502,11 @@ class MainActivity : AppCompatActivity() {
                     "${String.format("%.2f", km)} km   •   ${fmtDur(end - start)}"
             if (stops.isNotEmpty()) {
                 txt += "\n⏸ ${stops.size} stops  •  ${fmtMin(stops.sumOf { it.durationMs })}  (tap to view)"
+            }
+            if (o.has("startOdo")) {
+                txt += "\n🚗 Meter: ${num(o.getDouble("startOdo"))} → " +
+                        (if (o.has("endOdo")) "${num(o.getDouble("endOdo"))} = ${num(o.getDouble("endOdo") - o.getDouble("startOdo"))} km"
+                        else "end reading baaki")
             }
             if (o.optBoolean("auto", false)) txt += "\n✓ Ended automatically on return to start"
             if (Api.configured) {

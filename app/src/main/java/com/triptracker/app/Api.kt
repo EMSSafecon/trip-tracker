@@ -24,6 +24,28 @@ object Session {
     }
 }
 
+/** Profile (Emp Code, designation, rates) and holidays, last received from the server. */
+object Config {
+    private fun prefs(c: Context) = c.getSharedPreferences("config", Context.MODE_PRIVATE)
+
+    fun load(c: Context): JSONObject {
+        val email = Session.email(c) ?: return JSONObject()
+        return try { JSONObject(prefs(c).getString(email, "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+    }
+
+    fun save(c: Context, r: JSONObject) {
+        val email = Session.email(c) ?: return
+        val o = JSONObject().put("profile", r.opt("profile") ?: JSONObject.NULL)
+            .put("holidays", r.optJSONArray("holidays") ?: JSONArray()).put("at", System.currentTimeMillis())
+        prefs(c).edit().putString(email, o.toString()).apply()
+    }
+
+    fun holidays(c: Context): Set<String> {
+        val a = load(c).optJSONArray("holidays") ?: return emptySet()
+        return (0 until a.length()).map { a.getString(it) }.toSet()
+    }
+}
+
 /** Talks to the Google Apps Script web app attached to the Google Sheet. */
 object Api {
 
@@ -99,6 +121,12 @@ object Api {
     fun uploadTrip(token: String, trip: JSONObject) =
         call(JSONObject().put("action", "uploadTrip").put("token", token)
             .put("trip", trip).put("device", device))
+
+    fun attendance(token: String, days: JSONArray) =
+        call(JSONObject().put("action", "attendance").put("token", token).put("days", days))
+
+    fun config(token: String) =
+        call(JSONObject().put("action", "config").put("token", token))
 }
 
 /** Uploads finished trips to the Google Sheet. Trips not uploaded yet are retried later. */
@@ -114,7 +142,7 @@ object Sync {
             var uploaded = 0
             var error: String? = null
             try {
-                uploaded = syncNow(ctx)
+                uploaded = uploadAll(ctx)
             } catch (e: Api.ApiException) {
                 error = e.message
                 if (e.authFailed) Session.clear(ctx)
@@ -127,7 +155,10 @@ object Sync {
         }.start()
     }
 
-    private fun syncNow(c: Context): Int {
+    /** Uploads trips, then attendance. Blocking: run it on a background thread. */
+    @Synchronized
+    fun uploadAll(c: Context): Int {
+        if (!Api.configured) return 0
         val email = Session.email(c) ?: return 0
         val token = Session.token(c) ?: return 0
         var count = 0
@@ -137,15 +168,39 @@ object Sync {
             if (o.optBoolean("synced", false)) continue
             val owner = o.optString("email", "")
             if (owner.isNotEmpty() && owner != email) continue   // someone else's trip on this phone
-            Api.uploadTrip(token, toUpload(o))
+            // Waiting for the end meter reading (asked when the app is opened), at most 2 days
+            if (TripStore.needsEndOdo(o) && System.currentTimeMillis() - o.getLong("end") < 48 * 3600_000L) continue
+            Api.uploadTrip(token, toUpload(o, withPhotos = true))
             TripStore.markSynced(c, o.getLong("start"), email)
+            Photos.delete(o.optString("startOdoPhoto"))
+            Photos.delete(o.optString("endOdoPhoto"))
             count++
+        }
+        try {
+            val days = Attendance.list(c, onlyUnsynced = true)
+            if (days.length() > 0) {
+                Api.attendance(token, days)
+                Attendance.markSynced(c, days)
+            }
+            if (System.currentTimeMillis() - Config.load(c).optLong("at", 0L) > 12 * 3600_000L) {
+                Config.save(c, Api.config(token))
+            }
+        } catch (e: Api.ApiException) {
+            if (e.authFailed) throw e       // otherwise: tried again next time
         }
         return count
     }
 
-    private fun toUpload(o: JSONObject): JSONObject {
+    fun toUpload(o: JSONObject, withPhotos: Boolean = false): JSONObject {
         val t = JSONObject()
+        t.put("gaps", o.optJSONArray("gaps") ?: JSONArray())
+        if (o.has("startOdo")) t.put("startOdo", o.getDouble("startOdo"))
+        if (o.has("endOdo")) t.put("endOdo", o.getDouble("endOdo"))
+        if (o.has("startOdo") && o.has("endOdo")) t.put("meterKm", o.getDouble("endOdo") - o.getDouble("startOdo"))
+        if (withPhotos) {
+            Photos.dataUrl(o.optString("startOdoPhoto"))?.let { t.put("startOdoPhoto", it) }
+            Photos.dataUrl(o.optString("endOdoPhoto"))?.let { t.put("endOdoPhoto", it) }
+        }
         t.put("start", o.getLong("start"))
         t.put("end", o.getLong("end"))
         t.put("km", o.optDouble("km", 0.0))
