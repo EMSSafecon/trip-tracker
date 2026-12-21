@@ -16,7 +16,8 @@
  *   Sessions – logged-in phones. Delete a row to log that phone out.
  *   Employees  – email <-> Emp Code link, and who may see whose report
  *   Attendance – Present / Late / Leave (one row per person per day, sent by the phone)
- *   Rates      – fare per km and DA. FILL THE DA COLUMNS, expenses can't be submitted without them
+ *   Policy     – Domestic Travel Policy per designation (DA, food, meeting, night, per km, km limits)
+ *   Master     – Emp Code, Designation, HQ, ASM and RSM of every employee (paste it from your master)
  *   Holidays   – dates on which nobody is marked on leave
  *
  * Day expenses are written into the existing expense sheet (EXPENSE_SHEET_ID below),
@@ -29,7 +30,9 @@ var TZ = 'Asia/Kolkata';
 var WORKING_TEXT = 'Working';                    // written to the "Status" column (G)
 var WORK_STATUSES = ['HQ', 'EX-HQ', 'OS'];       // written to the "Working Status" column (H)
 var BILL_FOLDER = 'Trip Tracker Bills';          // Google Drive folder for bill and meter photos
-var EXP_COLS = 38;                               // A..AL are ours; AM onwards (names, passcodes) is never touched
+var EXP_COLS = 38;                               // A..AL are written in one go
+var EXP_ASM_COLS = 40, EXP_RSM_COLS = 44;        // AN-AO (ASM name, code) and AR-AS (RSM name, code) for the old approval page.
+                                                 // AM, AP, AQ, AT onwards (approval, passcodes) are never touched
 var EXP_APPROVAL_COL = 42, EXP_SUBMIT_COL = 46, EXP_SUBMIT_DATE_COL = 47;
 
 var OTP_MINUTES = 10;          // OTP is valid for 10 minutes
@@ -50,15 +53,22 @@ var HEADERS = {
   Employees: ['Email', 'Emp Code', 'Emp Name', 'Designation', 'HQ', 'Travel Mode',
               'Manager Email', 'Report Access', 'HQ Lat', 'HQ Lng', 'Linked At'],
   Attendance: ['Key', 'Email', 'Date', 'Status', 'Trip Started At', 'Uploaded At'],
-  Rates: ['Group', 'Designations', 'Bike (per km)', 'Car (Diesel) (per km)', 'Car (CNG) (per km)',
-          'Car (Petrol) (per km)', 'DA HQ', 'DA EX-HQ', 'DA OS'],
+  Policy: ['Designation', 'Group', 'Bike (per km)', 'Car Diesel (per km)', 'Car CNG (per km)', 'Car Petrol (per km)',
+           'DA HQ', 'DA EX-HQ', 'DA Outstation', 'Food Allowance (hotel by Travel Desk)', 'Meeting Allowance',
+           'Night Travel', 'Max KM per day', 'Max KM per month'],
+  Master: ['Emp Code', 'Emp Name', 'Designation', 'HQ', 'ASM Code', 'ASM Name', 'RSM Code', 'RSM Name', 'Email (optional)'],
   Holidays: ['Date', 'Holiday']
 };
 
-// Fare rates are the same as in the existing Expense Report page. DA is left blank on purpose.
-var DEFAULT_RATES = [
-  ['VSO', 'VSO, TVSO, SR.VSO', 3.65, 6.75, 6.75, 7.75, '', '', ''],
-  ['ASM', 'ASM, TDM, SR.ASM', 3.65, 8.75, 8.75, 8.75, '', '', '']
+// Domestic Travel Policy (Annexure-I). Car: Diesel/CNG and Petrol rates as in the old Expense Report page.
+var DEFAULT_POLICY = [
+  ['TVSO',    'VSO', 3.65, 6.75, 6.75, 7.75, 150, 200,  700, '', 100, 100, 150, 2400],
+  ['VSO',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, '', 150, 100, 150, 2400],
+  ['TDE',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, '', 150, 100, 150, 2400],
+  ['Sr. VSO', 'VSO', 3.65, 6.75, 6.75, 7.75, 200, 300, 1000, '', 175, 100, 150, 2400],
+  ['TDM',     'ASM', 3.65, 8.75, 8.75, 8.75, 250, 350, 1500, 550, 225, 125, '', ''],
+  ['ASM',     'ASM', 3.65, 8.75, 8.75, 8.75, 275, 375, 1600, 600, 250, 150, '', ''],
+  ['Sr. ASM', 'ASM', 3.65, 8.75, 8.75, 8.75, 300, 400, 1700, 650, 275, 175, '', '']
 ];
 
 // ---------------------------------------------------------------- entry points
@@ -337,6 +347,7 @@ function uploadTrip(req) {
 var HQ_LIMIT_KM = 20;   // day km up to this = HQ, more = EX-HQ
 var OS_AWAY_KM = 20;    // day ended farther than this from the HQ location = OS (outstation)
 
+var TA_ON_HQ = false;     // Policy: "No TA allowed for Local working" -> no per-km fare / bus fare on HQ days
 var KM_SOURCE = 'METER'; // 'METER' = meter reading when every trip of the day has one, otherwise GPS. 'GPS' = always GPS.
 var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) -> shown as a warning
 
@@ -366,27 +377,43 @@ function autoWorkingStatus(km, endAwayKm) {
   return km > HQ_LIMIT_KM ? 'EX-HQ' : 'HQ';
 }
 
-/** rates = {bike, carDiesel, carCng, carPetrol, daHQ, daEXHQ, daOS} for the person's designation */
-function farePerKm(rates, mode) {
+/** pol = the person's row of the Policy sheet (see policyFor) */
+function farePerKm(pol, mode) {
   var m = String(mode || '').toLowerCase().replace(/\s/g, '');
   var key = { 'bike': 'bike', 'car(diesel)': 'carDiesel', 'car(cng)': 'carCng', 'car(petrol)': 'carPetrol' }[m];
-  return key && rates ? Number(rates[key]) || 0 : 0;
+  return key && pol ? Number(pol[key]) || 0 : 0;
 }
 
-function daFor(rates, ws) {
-  var v = rates ? rates[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]] : '';
-  return v === '' || v === null || v === undefined ? null : Number(v);
+/** DA for the day. Outstation with the hotel booked by the Travel Desk = Food Allowance only (policy). */
+function daFor(pol, ws, hotelByDesk) {
+  if (!pol) return null;
+  if (ws === 'OS' && hotelByDesk && has(pol.food)) return Number(pol.food);
+  var v = pol[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]];
+  return has(v) ? Number(v) : null;
 }
 
-/** i = {km, travelMode, workingStatus, meetingAllow, nightTravel, publicTransport, bills: [{amt}]} */
-function calcExpense(i, rates) {
-  var da = daFor(rates, i.workingStatus);
-  var fare = r2(r2(i.km) * farePerKm(rates, i.travelMode));
+/** i = {km, travelMode, workingStatus, meeting, night, hotelByDesk, publicTransport, bills: [{amt}]} */
+function calcExpense(i, pol) {
+  var ta = i.workingStatus !== 'HQ' || TA_ON_HQ;           // Policy: no TA for local (HQ) working
+  var pt = i.travelMode === 'Public Transport';
+  var fare = ta && !pt ? r2(r2(i.km) * farePerKm(pol, i.travelMode)) : 0;
+  var pub = ta && pt ? r2(i.publicTransport) : 0;
+  var da = daFor(pol, i.workingStatus, i.hotelByDesk);
+  var meet = i.meeting && pol ? r2(pol.meeting) : 0;
+  var night = i.night && pol ? r2(pol.night) : 0;
   var bills = r2((i.bills || []).reduce(function (a, b) { return a + (Number(b.amt) || 0); }, 0));
-  return {
-    travelFare: fare, da: da, billsTotal: bills,
-    grandTotal: r2(fare + (da || 0) + r2(i.meetingAllow) + r2(i.nightTravel) + r2(i.publicTransport) + bills)
-  };
+  return { travelFare: fare, publicTransport: pub, da: da, meetingAllow: meet, nightTravel: night, billsTotal: bills,
+           noTA: !ta, grandTotal: r2(fare + pub + (da || 0) + meet + night + bills) };
+}
+
+/** Policy km limits: travel beyond needs approval from the Regional Head */
+function limitNotes(pol, km, monthKm) {
+  var n = [];
+  if (pol && has(pol.maxDay) && km > Number(pol.maxDay))
+    n.push('Today ' + r2(km) + ' km. The policy limit is ' + pol.maxDay + ' km per day, so Regional Head approval is needed.');
+  if (pol && has(pol.maxMonth) && monthKm > Number(pol.maxMonth))
+    n.push('This month ' + r2(monthKm) + ' km. The policy limit is ' + pol.maxMonth + ' km per month, so approval is needed.');
+  return n;
 }
 // CALC-END
 
@@ -410,16 +437,61 @@ function employee(email) {
   return employees().filter(function (e) { return e.email === email; })[0] || null;
 }
 
-function publicProfile(e) {
-  if (!e || !e.empCode) return null;
-  return { email: e.email, empCode: e.empCode, name: e.name, designation: e.designation, hq: e.hq,
-           travelMode: e.travelMode, hqLat: e.hqLat, hqLng: e.hqLng, rates: ratesFor(e.designation) };
+function normDesig(d) { return str(d).toLowerCase().replace(/[\s.]/g, ''); }
+
+/** Master sheet, by Emp Code (lower case) */
+function masterMap() {
+  var out = {};
+  rowsOf('Master').forEach(function (v) {
+    var code = str(v[0]);
+    if (code) out[code.toLowerCase()] = { empCode: code, name: str(v[1]), designation: str(v[2]), hq: str(v[3]),
+      asmCode: str(v[4]), asmName: str(v[5]), rsmCode: str(v[6]), rsmName: str(v[7]), email: normEmail(v[8]) };
+  });
+  return out;
 }
 
-/** First time only: the person types the Emp Code, everything else comes from the expense sheet. */
+function policyFor(designation) {
+  var d = normDesig(designation);
+  var hit = rowsOf('Policy').filter(function (r) { return d && normDesig(r[0]) === d; })[0];
+  if (!hit) return null;
+  return { designation: str(hit[0]), group: str(hit[1]), bike: hit[2], carDiesel: hit[3], carCng: hit[4], carPetrol: hit[5],
+           daHQ: hit[6], daEXHQ: hit[7], daOS: hit[8], food: hit[9], meeting: hit[10], night: hit[11],
+           maxDay: hit[12], maxMonth: hit[13] };
+}
+
+/** ASM / RSM of an employee: Master sheet first, otherwise the latest row in the expense sheet */
+function teamOf(code, master) {
+  var m = (master || masterMap())[str(code).toLowerCase()];
+  if (m && (m.asmName || m.rsmName)) return { asmCode: m.asmCode, asmName: m.asmName, rsmCode: m.rsmCode, rsmName: m.rsmName };
+  var ex = expenseSheet(), last = lastDataRow(ex);
+  if (last >= 2) {
+    var v = ex.getRange(2, 1, last - 1, 45).getValues();
+    for (var i = v.length - 1; i >= 0; i--) {
+      if (str(v[i][1]).toLowerCase() === str(code).toLowerCase() && (str(v[i][39]) || str(v[i][43])))
+        return { asmCode: str(v[i][40]), asmName: str(v[i][39]), rsmCode: str(v[i][44]), rsmName: str(v[i][43]) };
+    }
+  }
+  return { asmCode: '', asmName: '', rsmCode: '', rsmName: '' };
+}
+
+/** full = also policy and ASM / RSM (only needed for the person's own expense form) */
+function publicProfile(e, full, master) {
+  if (!e || !e.empCode) return null;
+  var m = (master || masterMap())[e.empCode.toLowerCase()] || {};
+  var p = { email: e.email, empCode: e.empCode, name: m.name || e.name, designation: m.designation || e.designation,
+            hq: m.hq || e.hq, travelMode: e.travelMode, hqLat: e.hqLat, hqLng: e.hqLng };
+  if (full) {
+    p.policy = policyFor(p.designation);
+    var t = teamOf(e.empCode, master);
+    p.asmName = t.asmName; p.rsmName = t.rsmName;
+  }
+  return p;
+}
+
+/** First time only: the person types the Emp Code, everything else comes from the Master (or expense) sheet. */
 function linkEmployee(req, s) {
   var code = str(req.empCode);
-  if (!code) return err('Please enter your Emp Code');
+  if (!code) return err('Enter your Emp Code');
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -428,15 +500,20 @@ function linkEmployee(req, s) {
     var mine = list.filter(function (e) { return e.email === s.email; })[0];
     if (mine && mine.empCode) return err('Already linked to ' + mine.empCode + '. Ask the admin to change it');
     if (list.some(function (e) { return e.empCode.toLowerCase() === code.toLowerCase(); }))
-      return err('This Emp Code is already linked to another email. Ask the admin');
-    var hit = null;
-    var ex = expenseSheet(), last = lastDataRow(ex);
-    if (last >= 2) {
-      var v = ex.getRange(2, 2, last - 1, 4).getValues();   // B..E
-      for (var i = v.length - 1; i >= 0 && !hit; i--)
-        if (str(v[i][0]).toLowerCase() === code.toLowerCase()) hit = v[i];
+      return err('This Emp Code is already linked to another email. Please contact the admin');
+    var hit = null, m = masterMap()[code.toLowerCase()];
+    if (m) {
+      if (m.email && m.email !== s.email) return err('The Master sheet has a different email for this Emp Code. Please contact the admin');
+      hit = [m.empCode, m.name, m.designation, m.hq];
+    } else {
+      var ex = expenseSheet(), last = lastDataRow(ex);
+      if (last >= 2) {
+        var v = ex.getRange(2, 2, last - 1, 4).getValues();   // B..E
+        for (var i = v.length - 1; i >= 0 && !hit; i--)
+          if (str(v[i][0]).toLowerCase() === code.toLowerCase()) hit = v[i];
+      }
     }
-    if (!hit) return err('Emp Code not found in the expense sheet. Ask the admin to add you in the Employees sheet');
+    if (!hit) return err('This Emp Code is not in the Master sheet. Ask the admin to add it');
     var row = [s.email, hit[0], hit[1], hit[2], hit[3], '', mine ? mine.manager : '', mine ? mine.access : '', '', '', new Date()];
     var sh = sheet('Employees');
     sh.getRange(mine ? mine.row : sh.getLastRow() + 1, 1, 1, row.length).setValues([row]);
@@ -444,21 +521,6 @@ function linkEmployee(req, s) {
   } finally {
     lock.releaseLock();
   }
-}
-
-function ratesFor(designation) {
-  var d = str(designation).toLowerCase();
-  var sh = sheet('Rates');
-  if (!sh || sh.getLastRow() < 2) return null;
-  var rows = sh.getRange(2, 1, sh.getLastRow() - 1, HEADERS.Rates.length).getValues();
-  for (var i = 0; i < rows.length; i++) {
-    var names = str(rows[i][1]).toLowerCase().split(',').map(function (x) { return x.trim(); });
-    if (d && names.indexOf(d) >= 0) {
-      var r = rows[i];
-      return { bike: r[2], carDiesel: r[3], carCng: r[4], carPetrol: r[5], daHQ: r[6], daEXHQ: r[7], daOS: r[8] };
-    }
-  }
-  return null;
 }
 
 function holidays() {
@@ -470,7 +532,7 @@ function holidays() {
 
 function config(req, s) {
   ensureSheets();
-  return { ok: true, email: s.email, profile: publicProfile(employee(s.email)), holidays: holidays() };
+  return { ok: true, email: s.email, profile: publicProfile(employee(s.email), true), holidays: holidays() };
 }
 
 // ---------------------------------------------------------------- attendance
@@ -503,15 +565,22 @@ function saveAttendance(req, s) {
 
 // ---------------------------------------------------------------- report
 
-/** Emails this person may see: always own; "ALL" access = everyone; otherwise own team (Manager Email). */
+/**
+ * Emails this person may see: always own; "ALL" access = everyone; Manager Email = that manager;
+ * and automatically every employee whose ASM Code or RSM Code in the Master is this person's Emp Code.
+ */
 function visibleEmails(email) {
-  var list = employees();
+  var list = employees(), master = masterMap();
   var mine = list.filter(function (e) { return e.email === email; })[0];
   var all = mine && mine.access === 'ALL';
+  var myCode = mine && mine.empCode ? mine.empCode.toLowerCase() : '';
   var out = {};
-  out[email] = publicProfile(mine) || { email: email, name: email };
+  out[email] = publicProfile(mine, true, master) || { email: email, name: email };
   list.forEach(function (e) {
-    if (all || e.manager === email) out[e.email] = publicProfile(e) || { email: e.email, name: e.name || e.email };
+    var m = master[e.empCode.toLowerCase()] || {};
+    var team = myCode && (str(m.asmCode).toLowerCase() === myCode || str(m.rsmCode).toLowerCase() === myCode);
+    if (e.email !== email && (all || e.manager === email || team))
+      out[e.email] = publicProfile(e, false, master) || { email: e.email, name: e.name || e.email };
   });
   return out;
 }
@@ -556,7 +625,7 @@ function report(req, s) {
       if (email && inRange(date)) expenses.push(expenseView(v, email, date));
     });
   }
-  return { ok: true, email: s.email, profile: publicProfile(employee(s.email)), holidays: holidays(),
+  return { ok: true, email: s.email, profile: people[s.email].empCode ? people[s.email] : null, holidays: holidays(),
            people: Object.keys(people).map(function (k) { return people[k]; }),
            trips: trips, attendance: attendance, expenses: expenses };
 }
@@ -575,7 +644,7 @@ function expenseView(v, email, date) {
       bills.push({ n: n + 1, amt: v[c], remark: str(v[c + 1]), photo: str(v[c + 2]) });
   }
   return { email: email, date: date, fromApp: str(v[0]).indexOf('TT-') === 0, workingStatus: str(v[7]),
-           workingWithName: str(v[11]), travelMode: str(v[12]), km: Number(v[15]) || 0, travelFare: Number(v[16]) || 0,
+           workingWith: str(v[10]), workingWithName: str(v[11]), travelMode: str(v[12]), km: Number(v[15]) || 0, travelFare: Number(v[16]) || 0,
            da: Number(v[17]) || 0, meetingAllow: Number(v[18]) || 0, nightTravel: Number(v[19]) || 0,
            publicTransport: Number(v[20]) || 0, billsTotal: Number(v[24]) || 0, grandTotal: Number(v[25]) || 0,
            bills: bills, state: expenseState(v) };
@@ -594,7 +663,7 @@ function saveExpense(req, s) {
   if (TRAVEL_MODES.indexOf(req.travelMode) < 0) return err('Choose how you travelled');
   var bills = req.bills || [];
   if (bills.length > 4) return err('At most 4 bills');
-  var amounts = [req.meetingAllow, req.nightTravel, req.publicTransport].concat(bills.map(function (b) { return b.amt; }));
+  var amounts = [req.publicTransport].concat(bills.map(function (b) { return b.amt; }));
   if (amounts.some(function (a) { a = Number(a || 0); return !isFinite(a) || a < 0; })) return err('Amounts must be 0 or more');
 
   var lock = LockService.getScriptLock();
@@ -602,14 +671,15 @@ function saveExpense(req, s) {
   try {
     ensureSheets();
     var emp = employee(s.email);
-    if (!emp || !emp.empCode) return err('Please enter your Emp Code first');
-    var rates = ratesFor(emp.designation);
-    if (!rates) return err('No rates for designation "' + emp.designation + '". Ask the admin to fill the Rates sheet');
-    if (daFor(rates, req.workingStatus) === null)
-      return err('DA for ' + req.workingStatus + ' is not set. Ask the admin to fill the Rates sheet');
+    if (!emp || !emp.empCode) return err('Enter your Emp Code first');
+    var master = masterMap(), prof = publicProfile(emp, false, master);
+    var pol = policyFor(prof.designation);
+    if (!pol) return err('Designation "' + prof.designation + '" is not in the Policy sheet. Please contact the admin');
+    if (daFor(pol, req.workingStatus, req.hotelByDesk === true) === null)
+      return err(req.workingStatus + ' DA is not filled in the Policy sheet. Please contact the admin');
 
     var trips = rowsOf('Trips').filter(function (v) { return v[1] === s.email && dayKey(v[3]) === date; });
-    if (!trips.length) return err('No uploaded trip on this date');
+    if (!trips.length) return err('No trip has been uploaded for this date');
     trips.sort(function (a, b) { return a[3] - b[3]; });
     var dk = dayKm(trips.map(function (v) { return { km: v[6], roadKm: v[19], meterKm: v[22] }; }));
     var km = dk.km, lastTrip = trips[trips.length - 1], meter = dk.meter !== null;
@@ -617,10 +687,15 @@ function saveExpense(req, s) {
     var places = [];
     rowsOf('Stops').filter(function (v) { return ids.indexOf(v[0]) >= 0; })
       .map(function (v) { return shortPlace(v[7]); })
-      .concat([shortPlace(trips[trips.length - 1][11])])
+      .concat([shortPlace(lastTrip[11])])
       .forEach(function (p) { if (p && places.indexOf(p) < 0) places.push(p); });
     var from = shortPlace(trips[0][10]);
     if (places.length > 1) places = places.filter(function (p) { return p !== from; });
+
+    // Working with: only the person's own ASM / RSM from the Master
+    var team = teamOf(emp.empCode, master), withCodes = [], withNames = [];
+    if (req.withAsm === true && team.asmName) { withCodes.push(team.asmCode); withNames.push(team.asmName); }
+    if (req.withRsm === true && team.rsmName) { withCodes.push(team.rsmCode); withNames.push(team.rsmName); }
 
     // Find today's row in the expense sheet
     var ex = expenseSheet(), last = lastDataRow(ex), rowNo = 0, old = null;
@@ -630,22 +705,22 @@ function saveExpense(req, s) {
       for (var i = 0; i < head.length; i++) {
         if (str(head[i][0]) === entryCode) rowNo = i + 2;
         else if (str(head[i][1]).toLowerCase() === emp.empCode.toLowerCase() && dayKey(head[i][5]) === date)
-          return err('An expense for this date is already filled in the expense form');
+          return err('An expense for this date is already filled in the old expense form');
       }
     }
     if (rowNo) {
       old = ex.getRange(rowNo, 1, 1, EXP_SUBMIT_DATE_COL).getValues()[0];
       var state = expenseState(old);
-      if (state === 'Approved' || state === 'Final Submit') return err('Already ' + state + ' - it can no longer be changed');
+      if (state === 'Approved' || state === 'Final Submit') return err('Already ' + state + ', it can no longer be changed');
     }
 
-    var c = calcExpense({ km: km, travelMode: req.travelMode, workingStatus: req.workingStatus,
-      meetingAllow: req.meetingAllow, nightTravel: req.nightTravel, publicTransport: req.publicTransport, bills: bills }, rates);
+    var c = calcExpense({ km: km, travelMode: req.travelMode, workingStatus: req.workingStatus, meeting: req.meeting === true,
+      night: req.night === true, hotelByDesk: req.hotelByDesk === true, publicTransport: req.publicTransport, bills: bills }, pol);
 
-    var row = [entryCode, emp.empCode, emp.name, emp.designation, emp.hq, fromDayKey(date), WORKING_TEXT, req.workingStatus,
-      safe(places.slice(0, 5).join(', ')), safe(from), '', safe(req.workingWithName), req.travelMode,
+    var row = [entryCode, emp.empCode, prof.name, prof.designation, prof.hq, fromDayKey(date), WORKING_TEXT, req.workingStatus,
+      safe(places.slice(0, 5).join(', ')), safe(from), safe(withCodes.join(', ')), safe(withNames.join(', ')), req.travelMode,
       meter ? trips[0][20] : '', meter ? lastTrip[21] : '', km,
-      c.travelFare, c.da, r2(req.meetingAllow) || '', r2(req.nightTravel) || '', r2(req.publicTransport) || '',
+      c.travelFare || '', c.da, c.meetingAllow || '', c.nightTravel || '', c.publicTransport || '',
       meter ? trips[0][23] : '', meter ? lastTrip[24] : '', '', c.billsTotal || '', c.grandTotal];
     for (var n = 0; n < 4; n++) {
       var b = bills[n];
@@ -661,6 +736,9 @@ function saveExpense(req, s) {
     }
     ex.getRange(rowNo, 1, 1, EXP_COLS).setValues([row]);
     ex.getRange(rowNo, 6).setNumberFormat('dd-MM-yyyy');
+    // ASM / RSM, so the row shows up for them in the old approval page
+    if (team.asmName || team.asmCode) ex.getRange(rowNo, EXP_ASM_COLS, 1, 2).setValues([[team.asmName, team.asmCode]]);
+    if (team.rsmName || team.rsmCode) ex.getRange(rowNo, EXP_RSM_COLS, 1, 2).setValues([[team.rsmName, team.rsmCode]]);
     if (old && expenseState(old) === 'Rejected') {   // corrected after rejection -> back to Pending
       ex.getRange(rowNo, EXP_APPROVAL_COL).setValue('');
       ex.getRange(rowNo, EXP_SUBMIT_COL, 1, 2).setValues([['', '']]);
@@ -766,7 +844,7 @@ function ensureSheets() {
       sh.getRange(1, 1, 1, HEADERS[name].length).setFontWeight('bold').setBackground('#DBEAFE');
       sh.setFrozenRows(1);
       if (name === 'Users' || name === 'Sessions') sh.hideSheet();
-      if (name === 'Rates') sh.getRange(2, 1, 2, DEFAULT_RATES[0].length).setValues(DEFAULT_RATES);
+      if (name === 'Policy') sh.getRange(2, 1, DEFAULT_POLICY.length, DEFAULT_POLICY[0].length).setValues(DEFAULT_POLICY);
     } else if (sh.getLastColumn() < HEADERS[name].length) {
       // Sheet from an older version: add the new columns at the end
       sh.getRange(1, 1, 1, HEADERS[name].length).setValues([HEADERS[name]]).setFontWeight('bold');

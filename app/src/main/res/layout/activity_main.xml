@@ -1,108 +1,201 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
     android:background="#0F172A">
 
-    <TextView
-        android:id="@+id/account"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#1E293B"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="8dp"
-        android:text=""
-        android:textColor="#CBD5E1"
-        android:textSize="13sp"/>
-
-    <org.osmdroid.views.MapView
-        android:id="@+id/map"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"/>
-
+    <!-- Top bar -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="10dp">
-        <TextView
-            android:id="@+id/km"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="16dp"
+        android:paddingTop="14dp"
+        android:paddingBottom="10dp">
+        <ImageView
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:src="@drawable/ic_launcher"
+            android:contentDescription="@null"/>
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="0.00 km"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="#38BDF8"
-            android:gravity="center"/>
-        <TextView
-            android:id="@+id/time"
+            android:layout_marginStart="12dp"
+            android:orientation="vertical">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Trip Tracker"
+                android:textColor="#F1F5F9"
+                android:textSize="19sp"
+                android:textStyle="bold"/>
+            <TextView
+                android:id="@+id/account"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="24dp"
+                android:gravity="center_vertical"
+                android:textColor="#94A3B8"
+                android:textSize="12.5sp"
+                android:maxLines="1"
+                android:ellipsize="middle"/>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Map -->
+    <com.google.android.material.card.MaterialCardView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:layout_marginHorizontal="12dp"
+        app:cardCornerRadius="20dp"
+        app:cardElevation="0dp"
+        app:strokeWidth="0dp">
+        <org.osmdroid.views.MapView
+            android:id="@+id/map"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"/>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- km and time -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingHorizontal="6dp"
+        android:paddingTop="10dp">
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="00:00:00"
-            android:textSize="22sp"
-            android:textStyle="bold"
-            android:textColor="#F1F5F9"
-            android:gravity="center"/>
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/card_bg"
+            android:orientation="vertical"
+            android:padding="12dp">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="DISTANCE"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:letterSpacing="0.1"/>
+            <TextView
+                android:id="@+id/km"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="0.00 km"
+                android:textColor="#38BDF8"
+                android:textSize="24sp"
+                android:textStyle="bold"/>
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="6dp"
+            android:background="@drawable/card_bg"
+            android:orientation="vertical"
+            android:padding="12dp">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="TIME"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:letterSpacing="0.1"/>
+            <TextView
+                android:id="@+id/time"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="00:00:00"
+                android:textColor="#F1F5F9"
+                android:textSize="24sp"
+                android:textStyle="bold"
+                android:fontFeatureSettings="tnum"/>
+        </LinearLayout>
     </LinearLayout>
 
     <TextView
         android:id="@+id/stopInfo"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="8dp"
+        android:background="@drawable/pill_bg"
         android:paddingHorizontal="14dp"
-        android:paddingBottom="6dp"
-        android:text=""
+        android:paddingVertical="8dp"
         android:textColor="#FBBF24"
         android:textSize="14sp"
         android:gravity="center"
         android:visibility="gone"/>
 
-    <Button
+    <com.google.android.material.button.MaterialButton
         android:id="@+id/btn"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
+        android:layout_height="64dp"
         android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="10dp"
         android:text="▶ START TRIP"
-        android:textStyle="bold"/>
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:textColor="#FFFFFF"
+        app:backgroundTint="#16A34A"
+        app:cornerRadius="18dp"/>
 
-    <Button
-        android:id="@+id/report"
-        style="@style/Widget.Material3.Button.TonalButton"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:text="Report &amp; Expense"/>
-
-    <Button
-        android:id="@+id/bg"
-        style="?attr/materialButtonOutlinedStyle"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="12dp"
-        android:text="Allow background location"/>
+        android:orientation="horizontal"
+        android:paddingHorizontal="8dp">
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/report"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1.3"
+            android:layout_marginHorizontal="4dp"
+            android:text="📊 Report &amp; Expense"
+            android:textColor="#082F49"
+            android:textStyle="bold"
+            app:backgroundTint="#38BDF8"
+            app:cornerRadius="14dp"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/bg"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="0dp"
+            android:layout_height="56dp"
+            android:layout_weight="1"
+            android:layout_marginHorizontal="4dp"
+            android:text="📍 Location"
+            android:textColor="#CBD5E1"
+            app:strokeColor="#475569"
+            app:cornerRadius="14dp"/>
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
-        android:paddingHorizontal="12dp">
+        android:paddingHorizontal="16dp">
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Past Trips"
-            android:textColor="#94A3B8"
+            android:text="Past trips"
+            android:textColor="#F1F5F9"
+            android:textStyle="bold"
             android:textSize="16sp"
-            android:paddingVertical="12dp"/>
+            android:paddingVertical="10dp"/>
         <TextView
             android:id="@+id/version"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minHeight="44dp"
+            android:gravity="center_vertical"
             android:text="v1  •  Update check"
             android:textColor="#38BDF8"
             android:textSize="13sp"
@@ -112,11 +205,13 @@
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="0.9">
         <LinearLayout
             android:id="@+id/history"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"/>
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingBottom="12dp"/>
     </ScrollView>
 </LinearLayout>

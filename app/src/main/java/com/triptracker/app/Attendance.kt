@@ -196,10 +196,10 @@ object Attendance {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val time = String.format(Locale.US, "%d:%02d", CUTOFF_HOUR, CUTOFF_MINUTE)
-        val text = "$time baje tak trip start nahi hui. Agar kaam par hain to app kholkar START TRIP dabayein."
+        val text = "No trip was started by $time AM. If you are working, open the app and tap START TRIP."
         nm.notify(
             NOTIF_ID, NotificationCompat.Builder(c, "leave_alert")
-                .setContentTitle("Aaj aap Leave par hain")
+                .setContentTitle("You are marked on Leave today")
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setSmallIcon(R.drawable.ic_launcher)

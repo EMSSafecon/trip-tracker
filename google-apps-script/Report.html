@@ -67,6 +67,17 @@ details{margin-top:14px}summary{color:var(--blue);min-height:32px;cursor:pointer
 .photo{position:relative;overflow:hidden}.photo input{position:absolute;inset:0;opacity:0;min-height:0;height:100%}
 .photo:focus-within{outline:2px solid var(--blue)}
 .login{max-width:380px;margin:12vh auto 0}
+.chips button small,.tog small{display:block;font-size:11.5px;color:var(--mut);font-weight:400}
+.chips button{padding:6px 12px;line-height:1.25}
+.togs{display:grid;gap:8px}
+.tog{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 14px;border-radius:12px;border:1px solid #475569;background:var(--bg);text-align:left}
+.tog .ti{font-size:22px}.tog .tx{flex:1}.tog b{font-variant-numeric:tabular-nums}
+.tog .ck{width:24px;height:24px;border-radius:7px;border:2px solid #475569;display:flex;align-items:center;justify-content:center;font-weight:700;color:#082F49}
+.tog[aria-pressed=true]{border-color:var(--blue);background:#0C4A6E}.tog[aria-pressed=true] .ck{background:var(--blue);border-color:var(--blue)}
+.pill{display:inline-block;background:#0C4A6E;color:var(--blue);border-radius:20px;padding:0 9px;font-size:12px;font-weight:600}
+.prof{display:flex;gap:14px;align-items:center}
+.av{flex:0 0 52px;height:52px;border-radius:16px;background:linear-gradient(135deg,#0369A1,#38BDF8);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:19px;color:#fff}
+.pol summary{font-weight:600;color:var(--text)}.pol .tot{margin-top:8px}.pol .tot tr:last-child td{font-size:inherit;font-weight:400;border-top:0;padding-top:5px}
 </style>
 </head>
 <body>
@@ -77,6 +88,7 @@ details{margin-top:14px}summary{color:var(--blue);min-height:32px;cursor:pointer
 var HQ_LIMIT_KM = 20;   // day km up to this = HQ, more = EX-HQ
 var OS_AWAY_KM = 20;    // day ended farther than this from the HQ location = OS (outstation)
 
+var TA_ON_HQ = false;     // Policy: "No TA allowed for Local working" -> no per-km fare / bus fare on HQ days
 var KM_SOURCE = 'METER'; // 'METER' = meter reading when every trip of the day has one, otherwise GPS. 'GPS' = always GPS.
 var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) -> shown as a warning
 
@@ -106,27 +118,43 @@ function autoWorkingStatus(km, endAwayKm) {
   return km > HQ_LIMIT_KM ? 'EX-HQ' : 'HQ';
 }
 
-/** rates = {bike, carDiesel, carCng, carPetrol, daHQ, daEXHQ, daOS} for the person's designation */
-function farePerKm(rates, mode) {
+/** pol = the person's row of the Policy sheet (see policyFor) */
+function farePerKm(pol, mode) {
   var m = String(mode || '').toLowerCase().replace(/\s/g, '');
   var key = { 'bike': 'bike', 'car(diesel)': 'carDiesel', 'car(cng)': 'carCng', 'car(petrol)': 'carPetrol' }[m];
-  return key && rates ? Number(rates[key]) || 0 : 0;
+  return key && pol ? Number(pol[key]) || 0 : 0;
 }
 
-function daFor(rates, ws) {
-  var v = rates ? rates[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]] : '';
-  return v === '' || v === null || v === undefined ? null : Number(v);
+/** DA for the day. Outstation with the hotel booked by the Travel Desk = Food Allowance only (policy). */
+function daFor(pol, ws, hotelByDesk) {
+  if (!pol) return null;
+  if (ws === 'OS' && hotelByDesk && has(pol.food)) return Number(pol.food);
+  var v = pol[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]];
+  return has(v) ? Number(v) : null;
 }
 
-/** i = {km, travelMode, workingStatus, meetingAllow, nightTravel, publicTransport, bills: [{amt}]} */
-function calcExpense(i, rates) {
-  var da = daFor(rates, i.workingStatus);
-  var fare = r2(r2(i.km) * farePerKm(rates, i.travelMode));
+/** i = {km, travelMode, workingStatus, meeting, night, hotelByDesk, publicTransport, bills: [{amt}]} */
+function calcExpense(i, pol) {
+  var ta = i.workingStatus !== 'HQ' || TA_ON_HQ;           // Policy: no TA for local (HQ) working
+  var pt = i.travelMode === 'Public Transport';
+  var fare = ta && !pt ? r2(r2(i.km) * farePerKm(pol, i.travelMode)) : 0;
+  var pub = ta && pt ? r2(i.publicTransport) : 0;
+  var da = daFor(pol, i.workingStatus, i.hotelByDesk);
+  var meet = i.meeting && pol ? r2(pol.meeting) : 0;
+  var night = i.night && pol ? r2(pol.night) : 0;
   var bills = r2((i.bills || []).reduce(function (a, b) { return a + (Number(b.amt) || 0); }, 0));
-  return {
-    travelFare: fare, da: da, billsTotal: bills,
-    grandTotal: r2(fare + (da || 0) + r2(i.meetingAllow) + r2(i.nightTravel) + r2(i.publicTransport) + bills)
-  };
+  return { travelFare: fare, publicTransport: pub, da: da, meetingAllow: meet, nightTravel: night, billsTotal: bills,
+           noTA: !ta, grandTotal: r2(fare + pub + (da || 0) + meet + night + bills) };
+}
+
+/** Policy km limits: travel beyond needs approval from the Regional Head */
+function limitNotes(pol, km, monthKm) {
+  var n = [];
+  if (pol && has(pol.maxDay) && km > Number(pol.maxDay))
+    n.push('Today ' + r2(km) + ' km. The policy limit is ' + pol.maxDay + ' km per day, so Regional Head approval is needed.');
+  if (pol && has(pol.maxMonth) && monthKm > Number(pol.maxMonth))
+    n.push('This month ' + r2(monthKm) + ' km. The policy limit is ' + pol.maxMonth + ' km per month, so approval is needed.');
+  return n;
 }
 // CALC-END
 
@@ -284,6 +312,18 @@ function draw() {
     people().map(function (p) { return '<option value="' + esc(p.email) + '">' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>';
   h += '<label class="fld"' + (people().length > 1 ? '' : ' style="grid-column:1/-1"') + '><span>Open a date</span><input type="date" id="go" max="' + key(new Date()) + '"></label></div>';
   if (S.note) h += '<div class="msg">' + esc(S.note) + '</div>';
+  var pf = profile(), pol = pf && pf.policy;
+  if (pf && (S.who || me()) === me()) {
+    h += '<section class="card prof"><div class="av">' + esc((pf.name || '?').split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()) + '</div><div>' +
+      '<b>' + esc(pf.name) + '</b><div class="mut">' + esc(pf.empCode) + ' &nbsp;•&nbsp; ' + esc(pf.designation) + ' &nbsp;•&nbsp; HQ ' + esc(pf.hq) + '</div>' +
+      (pf.asmName || pf.rsmName ? '<div class="mut">' + (pf.asmName ? 'ASM: ' + esc(pf.asmName) : '') + (pf.asmName && pf.rsmName ? ' &nbsp;•&nbsp; ' : '') + (pf.rsmName ? 'RSM: ' + esc(pf.rsmName) : '') + '</div>' : '') + '</div></section>';
+    if (pol) h += '<details class="card pol"><summary>📋 My travel policy (' + esc(pol.designation) + ')</summary><table class="tot">' +
+      [['DA HQ', rs(pol.daHQ)], ['DA EX-HQ', rs(pol.daEXHQ)], ['DA Outstation', rs(pol.daOS)]].concat(has(pol.food) ? [['Food (hotel by Travel Desk)', rs(pol.food)]] : [])
+      .concat([['Meeting allowance', rs(pol.meeting)], ['Night travel', rs(pol.night)], ['Bike', '₹' + pol.bike + '/km'], ['Car', '₹' + pol.carDiesel + (pol.carPetrol != pol.carDiesel ? ' – ' + pol.carPetrol : '') + '/km']])
+      .concat(has(pol.maxDay) ? [['Max km', pol.maxDay + ' per day, ' + pol.maxMonth + ' per month']] : [])
+      .map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>' +
+      '<p class="mut" style="margin-top:8px">No TA for HQ (local) working. Outstation must be pre-approved in the TP.</p></details>';
+  }
   h += '<div class="sum"><div><b>' + work.length + '</b><span>Working days</span></div><div><b>' +
     list.filter(function (d) { return d.label === 'Leave'; }).length + '</b><span>Leave</span></div><div><b>' +
     sum(function (d) { return d.km; }).toFixed(1) + '</b><span>Total km</span></div><div><b>' +
@@ -297,7 +337,8 @@ function draw() {
       (pl.length ? '<div>' + esc(pl.slice(0, 3).join(' → ') + (pl.length > 3 ? ' +' + (pl.length - 3) : '')) + '</div>' : '') +
       (first ? '<div class="mut">' + time(first.start) + ' to ' + time(last.end) + '</div>' : '') + '</span>' +
       '<span class="r">' + (first ? kms(d.km) + (d.dk.meter !== null ? '<br><span class="mut">Meter</span>' : '') +
-        (d.dk.warn ? '<br><span class="Late">⚠ GPS ' + kms(d.dk.gps) + '</span>' : '') : '') + (d.exp ? '<br>' + rs(d.exp.grandTotal) + '<br>' + '<span class="mut ' + esc(d.exp.state.split(' ')[0]) + '">' + esc(d.exp.state) + '</span>'
+        (d.dk.warn ? '<br><span class="Late">⚠ GPS ' + kms(d.dk.gps) + '</span>' : '') +
+        (d.email === me() && pol && has(pol.maxDay) && d.km > Number(pol.maxDay) ? '<br><span class="Late">⚠ ' + pol.maxDay + ' km limit crossed</span>' : '') : '') + (d.exp ? '<br>' + rs(d.exp.grandTotal) + '<br>' + '<span class="mut ' + esc(d.exp.state.split(' ')[0]) + '">' + esc(d.exp.state) + '</span>'
         : first ? '<br><span class="mut">Expense not filled</span>' : '') + '</span></button>';
   }).join('');
   $('main').innerHTML = h;
@@ -316,14 +357,14 @@ function drawDay() {
   h += '<p style="margin-bottom:12px">' + tag(d.label) + (d.late ? ' ' + tag('Late') : '') + (d.trips.length ? ' &nbsp;<b>' + kms(d.km) + '</b> <span class="mut">(' + d.dk.source + ')</span>' : '') +
     (d.att && d.att.startedAt ? ' <span class="mut">&nbsp;Started at ' + time(d.att.startedAt) + '</span>' : '') + '</p>';
   if (d.trips.length && d.dk.meter !== null) h += '<p class="mut" style="margin:-6px 0 12px">Meter ' + kms(d.dk.meter) + ' &nbsp;•&nbsp; GPS ' + kms(d.dk.gps) + '</p>';
-  if (d.dk.warn) h += '<div class="msg">Meter aur GPS ke km me ' + Math.round(Math.abs(d.dk.meter - d.dk.gps) / Math.max(d.dk.gps, 0.1) * 100) + '% ka farak hai. Meter ki photo check karein.</div>';
+  if (d.dk.warn) h += '<div class="msg">Meter and GPS km differ by ' + Math.round(Math.abs(d.dk.meter - d.dk.gps) / Math.max(d.dk.gps, 0.1) * 100) + '%. Please check the meter photos.</div>';
   if (!d.trips.length) h += '<p class="mut" style="margin-bottom:14px">' + (d.running ? 'The trip is still running. It will show here after END TRIP.'
     : d.label === 'Leave' ? 'No trip was started by 9:30 AM, so this day is marked as Leave.' : 'No trip is saved for this date.') + '</p>';
   d.trips.forEach(function (t, i) {
     var link = function (u, lab) { return /^https:\/\//.test(u || '') ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">' + lab + '</a>' : ''; };
     h += '<section class="card"><h2>' + (d.trips.length > 1 ? 'Trip ' + (i + 1) + ': ' : '') + 'GPS ' + kms(tripGpsKm(t)) + ', ' + dur(t.end - t.start) + '</h2>' +
       (has(t.startOdo) ? '<p style="margin-bottom:10px">🚗 Meter ' + esc(t.startOdo) + link(t.startOdoPhoto, 'photo') + ' → ' +
-        (has(t.endOdo) ? esc(t.endOdo) + link(t.endOdoPhoto, 'photo') + ' = <b>' + kms(t.meterKm) + '</b>' : '<span class="mut">end reading nahi</span>') + '</p>' : '') +
+        (has(t.endOdo) ? esc(t.endOdo) + link(t.endOdoPhoto, 'photo') + ' = <b>' + kms(t.meterKm) + '</b>' : '<span class="mut">no end reading</span>') + '</p>' : '') +
       '<ol class="tl">' +
       '<li class="s"><b>' + time(t.start) + '</b> Start<div class="mut">' + esc(t.startPlace || coords(t.startLat, t.startLng)) + '</div></li>' +
       (t.stops || []).map(function (s) { return '<li><b>' + time(s.start) + ' to ' + time(s.end) + '</b> Stopped ' + dur(s.end - s.start) +
@@ -338,11 +379,36 @@ function drawDay() {
   drawExpense(d);
 }
 
-function table(x, km) {
+function polOf() { var p = profile(); return p && p.policy; }
+/** A trip ran through the night (overnight journey) */
+function overnight(d) {
+  return d.trips.some(function (t) { var a = new Date(t.start), b = new Date(t.end); return key(a) !== key(b) || b.getHours() >= 23 || a.getHours() < 5; });
+}
+/** km already claimed this month on other days */
+function monthKm(email, date) {
+  return (R ? R.expenses : []).filter(function (x) { return x.email === email && x.date !== date; }).reduce(function (a, x) { return a + x.km; }, 0);
+}
+
+function table(x, note) {
   var row = function (a, b) { return '<tr><td>' + a + '</td><td>' + b + '</td></tr>'; };
-  return '<table class="tot">' + row('Travel fare' + (km ? ' <span class="mut">' + esc(km) + '</span>' : ''), rs(x.travelFare)) + row('DA', x.da === null ? 'Not set' : rs(x.da)) +
-    (Number(x.publicTransport) ? row('Public transport', rs(x.publicTransport)) : '') + (Number(x.meetingAllow) ? row('Meeting allowance', rs(x.meetingAllow)) : '') +
-    (Number(x.nightTravel) ? row('Night travel', rs(x.nightTravel)) : '') + (x.billsTotal ? row('Bills', rs(x.billsTotal)) : '') + row('Total', rs(x.grandTotal)) + '</table>';
+  return '<table class="tot">' +
+    row('Travel fare (TA)' + (note ? ' <span class="mut">' + esc(note) + '</span>' : ''), x.noTA ? '<span class="mut">Not on HQ</span>' : rs(x.travelFare)) +
+    (Number(x.publicTransport) ? row('Bus / train / auto', rs(x.publicTransport)) : '') +
+    row('DA', x.da === null ? 'Not set' : rs(x.da)) +
+    (Number(x.meetingAllow) ? row('Meeting allowance', rs(x.meetingAllow)) : '') +
+    (Number(x.nightTravel) ? row('Night travel', rs(x.nightTravel)) : '') +
+    (x.billsTotal ? row('Bills', rs(x.billsTotal)) : '') + row('Total', rs(x.grandTotal)) + '</table>';
+}
+
+function formFrom(x, d) {
+  var p = profile() || {}, pol = p.policy || {};
+  if (!x) return { ws: d.auto, mode: MODES.indexOf(p.travelMode) >= 0 ? p.travelMode : '', pt: '', meeting: false,
+    night: overnight(d), hotel: false, asm: false, rsm: false, bills: [] };
+  var w = x.workingWithName || '';
+  return { ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meeting: x.meetingAllow > 0, night: x.nightTravel > 0,
+    hotel: x.workingStatus === 'OS' && has(pol.food) && x.da === Number(pol.food),
+    asm: !!p.asmName && w.indexOf(p.asmName) >= 0, rsm: !!p.rsmName && w.indexOf(p.rsmName) >= 0,
+    bills: x.bills.map(function (b) { return { amt: b.amt, remark: b.remark, keep: b.photo ? b.n : 0 }; }) };
 }
 
 function drawExpense(d) {
@@ -350,67 +416,82 @@ function drawExpense(d) {
   var locked = x && (!x.fromApp || x.state === 'Approved' || x.state === 'Final Submit');
   if (x && (!own || locked || !F)) {
     var changed = x.fromApp && d.trips.length && Math.abs(x.km - d.km) > 0.05;
-    var h = '<section class="card"><h2>Expense ' + tag(x.state) + '</h2><p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
-      (x.workingWithName ? ', with ' + esc(x.workingWithName) : '') + '</p>' +
-      (x.fromApp && d.auto && x.workingStatus !== d.auto ? '<p class="Late" style="margin-top:6px">Changed by hand. From km and location it was ' + esc(d.auto) + '.</p>' : '') + table(x) +
-      x.bills.map(function (b) { return '<p style="margin-top:8px">Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) +
+    box.innerHTML = '<section class="card"><h2>Expense ' + tag(x.state) + '</h2><p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
+      (x.workingWithName ? ' &nbsp;•&nbsp; 🤝 ' + esc(x.workingWithName) : '') + '</p>' +
+      (x.fromApp && d.auto && x.workingStatus !== d.auto ? '<p class="Late" style="margin-top:6px">Changed by hand. By km and location it was ' + esc(d.auto) + '.</p>' : '') +
+      table(Object.assign({ noTA: x.workingStatus === 'HQ' && !x.travelFare && !x.publicTransport && !TA_ON_HQ }, x)) +
+      x.bills.map(function (b) { return '<p style="margin-top:8px">🧾 Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) +
         (/^https:\/\//.test(b.photo) ? ' <a target="_blank" rel="noopener" href="' + esc(b.photo) + '">Photo</a>' : '') + '</p>'; }).join('') +
-      (changed ? '<div class="msg" style="margin-top:12px">The km changed after saving (now ' + kms(d.km) + '). Save the expense again.</div>' : '') +
-      (own && !locked ? '<button class="btn" data-a="edit">Change expense</button>' : '') + '</section>';
-    box.innerHTML = h; return;
+      (changed ? '<div class="msg" style="margin-top:12px">The km changed after saving (now ' + kms(d.km) + '). Please save the expense again.</div>' : '') +
+      (own && !locked ? '<button class="btn" data-a="edit">✏️ Change expense</button>' : '') + '</section>';
+    return;
   }
   if (!own || !d.trips.length) { if (d.trips.length) box.innerHTML = '<p class="mut">Expense not filled yet.</p>'; return; }
-  if (S.loading) { box.innerHTML = '<p class="mut" role="status">Loading expense…</p>'; return; }
+  if (S.loading) { box.innerHTML = '<p class="mut" role="status">Loading…</p>'; return; }
   if (!R) { box.innerHTML = '<p class="mut">Connect to the internet to fill the expense.</p>'; return; }
   if (d.running) { box.innerHTML = '<p class="mut">End the running trip first, then fill the expense.</p>'; return; }
   var p = profile();
   if (!p) {
-    box.innerHTML = '<section class="card"><h2>Link your Emp Code</h2><p class="mut">Only once. Name, designation and HQ are filled in by themselves.</p>' +
-      '<label class="fld"><span>Emp Code</span><input id="emp" autocomplete="off"></label><div id="fmsg"></div><button class="btn p" data-a="link">Save Emp Code</button></section>';
+    box.innerHTML = '<section class="card"><h2>Enter your Emp Code</h2><p class="mut">Only once. Name, designation, HQ, ASM and RSM are filled in automatically.</p>' +
+      '<label class="fld"><span>Emp Code</span><input id="emp" autocomplete="off"></label><div id="fmsg"></div><button class="btn p" data-a="link">Save</button></section>';
     return;
   }
-  if (!F) F = x ? { ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meet: x.meetingAllow || '', night: x.nightTravel || '', withName: x.workingWithName,
-      bills: x.bills.map(function (b) { return { amt: b.amt, remark: b.remark, keep: b.photo ? b.n : 0 }; }) }
-    : { ws: d.auto, mode: MODES.indexOf(p.travelMode) >= 0 ? p.travelMode : '', pt: '', meet: '', night: '', withName: '', bills: [] };
-  var chip = function (a, v, on) { return '<button type="button" data-a="' + a + '" data-v="' + v + '" aria-pressed="' + on + '">' + v + '</button>'; };
-  var inp = function (lab, f, v, num) { return '<label class="fld"><span>' + lab + '</span><input data-f="' + f + '" value="' + esc(v) + '"' + (num ? ' type="number" inputmode="decimal" min="0" step="0.01"' : ' maxlength="200"') + '></label>'; };
-  var why = d.auto === 'OS' ? 'day ended ' + kms(d.away) + ' away from HQ' : kms(d.km) + (d.auto === 'HQ' ? ', up to ' : ', more than ') + HQ_LIMIT_KM + ' km';
+  var pol = p.policy;
+  if (!pol) { box.innerHTML = '<div class="msg bad">Designation "' + esc(p.designation) + '" is not in the Policy sheet. Please contact the admin.</div>'; return; }
+  if (!F) F = formFrom(x, d);
+  var chip = function (a, v, on, lab) { return '<button type="button" data-a="' + a + '" data-v="' + v + '" aria-pressed="' + on + '">' + (lab || v) + '</button>'; };
+  var tog = function (k, icon, lab, amt, hint) {
+    return '<button type="button" class="tog" data-a="tog" data-k="' + k + '" aria-pressed="' + !!F[k] + '"><span class="ti">' + icon + '</span><span class="tx">' + lab +
+      (hint ? '<small>' + hint + '</small>' : '') + '</span><b>' + amt + '</b><span class="ck">' + (F[k] ? '✓' : '') + '</span></button>';
+  };
+  var why = d.auto === 'OS' ? 'day ended ' + kms(d.away) + ' from HQ' : kms(d.km) + (d.auto === 'HQ' ? ', up to ' + HQ_LIMIT_KM + ' km' : ', more than ' + HQ_LIMIT_KM + ' km');
+  var ta = F.ws !== 'HQ' || TA_ON_HQ;
   box.innerHTML = '<section class="card"><h2>Fill expense</h2>' +
-    '<span class="lab">Working status. Selected automatically: ' + d.auto + ' (' + why + ')</span><div class="chips">' + ['HQ', 'EX-HQ', 'OS'].map(function (v) { return chip('ws', v, F.ws === v); }).join('') + '</div>' +
-    '<span class="lab" style="margin-top:14px">How did you travel?</span><div class="chips">' + MODES.map(function (v) { return chip('mode', v, F.mode === v); }).join('') + '</div>' +
-    (F.mode === 'Public Transport' ? inp('Bus / train / auto fare (₹)', 'pt', F.pt, 1) : '') +
+    '<span class="lab">Working status &nbsp;<span class="pill">Auto: ' + d.auto + '</span></span><div class="chips">' +
+      ['HQ', 'EX-HQ', 'OS'].map(function (v) { return chip('ws', v, F.ws === v, v + '<small>DA ' + rs(daFor(pol, v, v === 'OS' && F.hotel)) + '</small>'); }).join('') + '</div>' +
+    '<p class="mut" style="margin-top:6px">' + esc(why) + '</p>' +
+    '<span class="lab" style="margin-top:16px">How did you travel?</span><div class="chips">' + MODES.map(function (v) {
+      var r = farePerKm(pol, v); return chip('mode', v, F.mode === v, v + (r ? '<small>₹' + r + '/km</small>' : '<small>ticket</small>')); }).join('') + '</div>' +
+    (F.mode === 'Public Transport' && ta ? '<label class="fld"><span>Bus / train / auto fare (₹)</span><input data-f="pt" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(F.pt) + '"></label>' : '') +
+    '<span class="lab" style="margin-top:16px">Anything else today? (just tap)</span><div class="togs">' +
+      tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) +
+      tog('night', '🌙', 'Night travel (overnight journey)', rs(pol.night), overnight(d) ? 'Selected because the trip ran into the night' : '') +
+      (F.ws === 'OS' && has(pol.food) ? tog('hotel', '🏨', 'Hotel booked by Travel Desk', 'DA ' + rs(pol.food), 'Then only the Food Allowance is paid') : '') + '</div>' +
+    (p.asmName || p.rsmName ? '<span class="lab" style="margin-top:16px">Working with</span><div class="chips">' +
+      chip('with', 'none', !F.asm && !F.rsm, '🙋 Alone') + (p.asmName ? chip('with', 'asm', F.asm, 'ASM<small>' + esc(p.asmName) + '</small>') : '') +
+      (p.rsmName ? chip('with', 'rsm', F.rsm, 'RSM<small>' + esc(p.rsmName) + '</small>') : '') + '</div>' : '') +
     F.bills.map(function (b, i) {
-      return '<div class="bill"><div class="row"><b>Bill ' + (i + 1) + '</b><button class="ic" data-a="delbill" data-i="' + i + '" aria-label="Remove bill ' + (i + 1) + '">✕</button></div>' +
+      return '<div class="bill"><div class="row"><b>🧾 Bill ' + (i + 1) + '</b><button class="ic" data-a="delbill" data-i="' + i + '" aria-label="Remove bill ' + (i + 1) + '">✕</button></div>' +
         '<div class="row"><input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Amount ₹" aria-label="Bill amount" data-b="' + i + '" data-f="amt" value="' + esc(b.amt) + '">' +
-        '<input placeholder="For what?" aria-label="Bill remark" maxlength="200" data-b="' + i + '" data-f="remark" value="' + esc(b.remark) + '"></div>' +
-        '<label class="btn photo">' + (b.photo || b.keep ? 'Photo added ✓ (change)' : 'Add bill photo') + '<input type="file" accept="image/*" data-p="' + i + '"></label></div>';
-    }).join('') + (F.bills.length < 4 ? '<button class="btn" data-a="addbill">+ Add bill</button>' : '') +
-    '<details' + (F.more || F.withName || F.meet || F.night ? ' open' : '') + '><summary data-a="more">More (only if needed)</summary>' + inp('Working with', 'withName', F.withName) +
-      inp('Meeting allowance (₹)', 'meet', F.meet, 1) + inp('Night travel (₹)', 'night', F.night, 1) +
-      (F.mode !== 'Public Transport' ? inp('Public transport (₹)', 'pt', F.pt, 1) : '') + '</details>' +
-    '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">Save expense</button></section>';
+        '<input placeholder="What for?" aria-label="Bill remark" maxlength="200" data-b="' + i + '" data-f="remark" value="' + esc(b.remark) + '"></div>' +
+        '<label class="btn photo">' + (b.photo || b.keep ? '📷 Photo added ✓ (change)' : '📷 Bill photo') + '<input type="file" accept="image/*" data-p="' + i + '"></label></div>';
+    }).join('') + (F.bills.length < 4 ? '<button class="btn" data-a="addbill">+ Add bill (parking, toll…)</button>' : '') +
+    '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">✓ Save expense</button></section>';
   totals(d);
 }
 
 function totals(d) {
-  var p = profile(), i = { km: d.km, travelMode: F.mode, workingStatus: F.ws, meetingAllow: F.meet, nightTravel: F.night, publicTransport: F.pt, bills: F.bills };
-  var c = calcExpense(i, p.rates), rate = farePerKm(p.rates, F.mode);
-  $('totals').innerHTML = table(Object.assign(i, c), rate ? d.km + ' km × ₹' + rate : '') +
-    (c.da === null ? '<div class="msg bad" style="margin-top:10px">DA for ' + esc(F.ws) + ' is not set. Ask the admin to fill the Rates sheet.</div>' : '');
+  var pol = polOf();
+  var c = calcExpense({ km: d.km, travelMode: F.mode, workingStatus: F.ws, meeting: F.meeting, night: F.night,
+    hotelByDesk: F.hotel && F.ws === 'OS', publicTransport: F.pt, bills: F.bills }, pol), rate = farePerKm(pol, F.mode);
+  $('totals').innerHTML = table(c, !c.noTA && rate ? d.km + ' km × ₹' + rate : '') +
+    (c.noTA ? '<p class="mut" style="margin-top:6px">Policy: no TA for HQ (local) working.</p>' : '') +
+    limitNotes(pol, d.km, monthKm(d.email, d.date) + d.km).map(function (n) { return '<div class="msg" style="margin-top:10px">' + esc(n) + '</div>'; }).join('') +
+    (c.da === null ? '<div class="msg bad" style="margin-top:10px">' + esc(F.ws) + ' DA is not in the Policy sheet. Please contact the admin.</div>' : '');
 }
 
 function say(t, ok) { var m = $('fmsg'); if (m) m.innerHTML = '<div class="msg ' + (ok ? 'ok' : 'bad') + '" role="alert" style="margin:12px 0 0">' + esc(t) + '</div>'; }
 
 function save(btn) {
-  var d = current();
+  var d = current(), ta = F.ws !== 'HQ' || TA_ON_HQ;
   if (!F.mode) return say('Choose how you travelled');
-  if (F.mode === 'Public Transport' && !(Number(F.pt) > 0)) return say('Enter the bus / train / auto fare');
-  if ([F.pt, F.meet, F.night].concat(F.bills.map(function (b) { return b.amt; })).some(function (v) { return Number(v || 0) < 0; })) return say('Amounts must be 0 or more');
+  if (F.mode === 'Public Transport' && ta && !(Number(F.pt) > 0)) return say('Enter the bus / train / auto fare');
   if (F.bills.some(function (b) { return !(Number(b.amt) > 0); })) return say('Enter the amount of every bill, or remove the bill');
   btn.disabled = true; btn.textContent = 'Saving…';
-  call('saveExpense', { date: d.date, workingStatus: F.ws, travelMode: F.mode, publicTransport: F.pt, meetingAllow: F.meet, nightTravel: F.night,
-    workingWithName: F.withName, bills: F.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
-    if (!r.ok) { btn.disabled = false; btn.textContent = 'Save expense'; return say(r.error); }
+  call('saveExpense', { date: d.date, workingStatus: F.ws, travelMode: F.mode, publicTransport: F.mode === 'Public Transport' && ta ? F.pt : '',
+    meeting: !!F.meeting, night: !!F.night, hotelByDesk: !!(F.hotel && F.ws === 'OS'), withAsm: !!F.asm, withRsm: !!F.rsm,
+    bills: F.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
+    if (!r.ok) { btn.disabled = false; btn.textContent = '✓ Save expense'; return say(r.error); }
     F = null; load();
   });
 }
@@ -455,9 +536,9 @@ $('main').addEventListener('click', function (e) {
   if (a === 'prev') month(-1);
   else if (a === 'next') month(1);
   else if (a === 'map') call('map', { start: Number(b.dataset.s) }, function () {});
-  else if (a === 'edit') { var x = d.exp; F = { dirty: true, ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meet: x.meetingAllow || '', night: x.nightTravel || '', withName: x.workingWithName,
-      bills: x.bills.map(function (q) { return { amt: q.amt, remark: q.remark, keep: q.photo ? q.n : 0 }; }) }; drawExpense(d); }
-  else if (a === 'more') F.more = !b.parentNode.open;
+  else if (a === 'edit') { F = formFrom(d.exp, d); F.dirty = true; drawExpense(d); }
+  else if (a === 'tog') { F[b.dataset.k] = !F[b.dataset.k]; F.dirty = true; drawExpense(d); }
+  else if (a === 'with') { if (b.dataset.v === 'none') F.asm = F.rsm = false; else F[b.dataset.v] = !F[b.dataset.v]; F.dirty = true; drawExpense(d); }
   else if (a === 'ws' || a === 'mode') { F[a] = b.dataset.v; F.dirty = true; drawExpense(d); }
   else if (a === 'addbill') { F.bills.push({ amt: '', remark: '', keep: 0 }); F.dirty = true; drawExpense(d); }
   else if (a === 'delbill') { F.bills.splice(+b.dataset.i, 1); F.dirty = true; drawExpense(d); }

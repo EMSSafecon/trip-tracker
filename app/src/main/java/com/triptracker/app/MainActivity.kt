@@ -163,7 +163,7 @@ class MainActivity : AppCompatActivity() {
         val e = Session.email(this)
         v.text = when {
             !Api.configured -> "Offline mode (Google Sheet not set up)"
-            e != null -> "👤 $e      •  Logout"
+            e != null -> "$e  •  Logout"
             else -> "Not logged in — finish the trip, then log in"
         }
     }
@@ -237,6 +237,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateButton() {
         btn.text = if (TripStore.tracking) "■ END TRIP" else "▶ START TRIP"
+        btn.backgroundTintList = android.content.res.ColorStateList.valueOf(
+            if (TripStore.tracking) 0xFFDC2626.toInt() else 0xFF16A34A.toInt()
+        )
     }
 
     private fun toggle() {
@@ -245,16 +248,16 @@ class MainActivity : AppCompatActivity() {
             askBattery()
             val last = lastEndReading()
             meterDialog(
-                "Gaadi ka meter (start)",
-                "Meter ki reading likhein, km isi se lagenge." +
-                        (if (last != null) "\nPichhli trip ki end reading: ${num(last)}" else ""),
+                "Vehicle meter (start)",
+                "Enter the odometer reading. Your km are taken from it." +
+                        (if (last != null) "\nLast trip's end reading: ${num(last)}" else ""),
                 min = null, ok = "▶ START"
             ) { odo, photo -> startTrip(odo, photo) }
         } else {
             val start = TripStore.startOdo
             if (start == null) { endTrip(null, null); return }
             meterDialog(
-                "Gaadi ka meter (end)",
+                "Vehicle meter (end)",
                 "Start reading: ${num(start)}   •   GPS: ${String.format(Locale.US, "%.1f", TripStore.distanceM / 1000.0)} km",
                 min = start, ok = "■ END"
             ) { odo, photo -> endTrip(odo, photo) }
@@ -302,9 +305,9 @@ class MainActivity : AppCompatActivity() {
             if (!TripStore.needsEndOdo(o)) continue
             val start = o.getDouble("startOdo")
             meterDialog(
-                "Trip apne aap khatam hui",
-                "${fmtDate(o.getLong("start"))}, ${fmtTime(o.getLong("end"))} par.\nStart reading: ${num(start)}   •   GPS: " +
-                        String.format(Locale.US, "%.1f", o.optDouble("km", 0.0)) + " km\nAb meter ki end reading likhein.",
+                "Trip ended automatically",
+                "${fmtDate(o.getLong("start"))}, at ${fmtTime(o.getLong("end"))}.\nStart reading: ${num(start)}   •   GPS: " +
+                        String.format(Locale.US, "%.1f", o.optDouble("km", 0.0)) + " km\nPlease enter the end meter reading.",
                 min = start, ok = "Save"
             ) { odo, photo ->
                 TripStore.setEndOdo(this, o.getLong("start"), odo, photo)
@@ -324,7 +327,7 @@ class MainActivity : AppCompatActivity() {
         input.inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         input.hint = "Meter reading (km)"
         val photoBtn = Button(this)
-        photoBtn.text = "📷 Meter ki photo lein"
+        photoBtn.text = "📷 Take meter photo"
         box.addView(input)
         box.addView(photoBtn)
         var photo: String? = null
@@ -334,7 +337,7 @@ class MainActivity : AppCompatActivity() {
                 if (p != null) {
                     Photos.delete(photo)
                     photo = p
-                    photoBtn.text = "✓ Photo li gayi (dobara lein)"
+                    photoBtn.text = "✓ Photo taken (retake)"
                 }
             }
         }
@@ -343,7 +346,7 @@ class MainActivity : AppCompatActivity() {
             .setMessage(msg)
             .setView(box)
             .setPositiveButton(ok, null)
-            .setNeutralButton("Reading nahi hai") { _, _ ->
+            .setNeutralButton("No reading") { _, _ ->
                 finished = true
                 Photos.delete(photo)
                 done(null, null)
@@ -354,9 +357,9 @@ class MainActivity : AppCompatActivity() {
             dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val v = input.text.toString().trim().toDoubleOrNull()
                 input.error = when {
-                    v == null || v < 0 -> "Reading likhein"
-                    min != null && v < min -> "Start reading (${num(min)}) se kam nahi ho sakti"
-                    min != null && v - min > 2000 -> "Ek trip me ${num(v - min)} km? Reading check karein"
+                    v == null || v < 0 -> "Enter the reading"
+                    min != null && v < min -> "Can't be less than the start reading (${num(min)})"
+                    min != null && v - min > 2000 -> "${num(v - min)} km in one trip? Please check the reading"
                     else -> null
                 }
                 if (input.error == null && v != null) {
@@ -383,7 +386,7 @@ class MainActivity : AppCompatActivity() {
             takePhoto.launch(FileProvider.getUriForFile(this, "$packageName.files", f))
         } catch (e: Exception) {
             photoDone = null
-            toast("Camera nahi khul saka")
+            toast("Could not open the camera")
         }
     }
 
@@ -506,21 +509,22 @@ class MainActivity : AppCompatActivity() {
             if (o.has("startOdo")) {
                 txt += "\n🚗 Meter: ${num(o.getDouble("startOdo"))} → " +
                         (if (o.has("endOdo")) "${num(o.getDouble("endOdo"))} = ${num(o.getDouble("endOdo") - o.getDouble("startOdo"))} km"
-                        else "end reading baaki")
+                        else "end reading pending")
             }
             if (o.optBoolean("auto", false)) txt += "\n✓ Ended automatically on return to start"
             if (Api.configured) {
                 txt += if (o.optBoolean("synced", false)) "\n☁ Uploaded to sheet" else "\n⏳ Waiting to upload"
             }
             tv.text = txt
-            tv.setTextColor(0xFFF1F5F9.toInt())
-            tv.textSize = 15f
-            tv.setPadding(28, 26, 28, 26)
+            tv.setTextColor(0xFFE2E8F0.toInt())
+            tv.textSize = 14.5f
+            tv.setLineSpacing(4f, 1f)
+            tv.setPadding(40, 30, 40, 30)
+            tv.setBackgroundResource(R.drawable.card_bg)
             tv.setOnClickListener { showTrip(o, showList = true) }
-            history.addView(tv)
-            val div = TextView(this)
-            div.setBackgroundColor(0xFF334155.toInt())
-            history.addView(div, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2))
+            val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            lp.topMargin = 16
+            history.addView(tv, lp)
         }
     }
 
