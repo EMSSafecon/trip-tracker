@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private var liveStopsDrawn = -1
     private var wasTracking = false
     private var meterDialogOpen = false
+    private var mapBig = false
 
     // Meter photo from the camera
     private var photoTmp: File? = null
@@ -94,6 +95,13 @@ class MainActivity : AppCompatActivity() {
         history = findViewById(R.id.history)
 
         btn.setOnClickListener { toggle() }
+        findViewById<View>(R.id.mapTap).setOnClickListener { setMapBig(true) }
+        findViewById<View>(R.id.mapClose).setOnClickListener { setMapBig(false) }
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (mapBig) setMapBig(false) else { isEnabled = false; onBackPressedDispatcher.onBackPressed() }
+            }
+        })
         findViewById<Button>(R.id.report).setOnClickListener {
             startActivity(Intent(this, ReportActivity::class.java))
         }
@@ -149,6 +157,7 @@ class MainActivity : AppCompatActivity() {
         updateAccount()
         Attendance.schedule(this)
         Attendance.check(this)
+        showToday()
         askPendingEndReading()
         syncTrips()
     }
@@ -264,6 +273,40 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** Small map on the home screen; big when tapped (history is hidden then) */
+    private fun setMapBig(big: Boolean) {
+        mapBig = big
+        val card = findViewById<View>(R.id.mapCard)
+        val lp = card.layoutParams as LinearLayout.LayoutParams
+        lp.height = if (big) 0 else (150 * resources.displayMetrics.density).toInt()
+        lp.weight = if (big) 1f else 0f
+        card.layoutParams = lp
+        findViewById<View>(R.id.mapTap).visibility = if (big) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.mapClose).visibility = if (big) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.histHead).visibility = if (big) View.GONE else View.VISIBLE
+        findViewById<View>(R.id.histScroll).visibility = if (big) View.GONE else View.VISIBLE
+        map.post { map.invalidate() }
+    }
+
+    private fun showToday() {
+        val v = findViewById<TextView>(R.id.today)
+        val st = Attendance.today(this)
+        v.visibility = View.VISIBLE
+        v.text = when {
+            TripStore.tracking -> "● On trip"
+            st == "Present" -> "● Present"
+            st == "Late" -> "● Late"
+            st == "Leave" -> "● Leave"
+            else -> "○ Not started"
+        }
+        v.setTextColor(when {
+            TripStore.tracking || st == "Present" -> 0xFF4ADE80.toInt()
+            st == "Late" -> 0xFFFBBF24.toInt()
+            st == "Leave" -> 0xFFF87171.toInt()
+            else -> 0xFF94A3B8.toInt()
+        })
+    }
+
     private fun startTrip(odo: Double?, photo: String?) {
         if (TripStore.tracking) return
         TripStore.begin(this, odo, photo)
@@ -271,6 +314,7 @@ class MainActivity : AppCompatActivity() {
         ContextCompat.startForegroundService(this, Intent(this, LocationService::class.java))
         wasTracking = true
         updateButton()
+        showToday()
         refresh()
     }
 
@@ -530,6 +574,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTrip(o: JSONObject, showList: Boolean) {
         if (TripStore.tracking) return
+        setMapBig(true)
         clearMap()
         val pts = o.getJSONArray("pts")
         val geo = ArrayList<GeoPoint>()

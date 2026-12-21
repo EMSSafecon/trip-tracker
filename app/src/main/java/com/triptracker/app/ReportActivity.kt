@@ -43,6 +43,7 @@ class ReportActivity : AppCompatActivity() {
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = false      // android_asset still works
+        web.settings.domStorageEnabled = true     // last report is kept, so it opens at once
         web.addJavascriptInterface(Bridge(), "Android")
         web.webViewClient = object : WebViewClient() {
             // Links (Google Maps, bill photos) open outside; only our own page runs in here

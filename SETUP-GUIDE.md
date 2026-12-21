@@ -20,10 +20,35 @@ for TVSO, VSO, TDE, Sr. VSO, TDM, ASM and Sr. ASM. When the policy changes, chan
 (The **Rates** sheet from the earlier version is no longer used and can be deleted.)
 
 Paste your employee master into the **Master** sheet, one row per employee:
-`Emp Code | Emp Name | Designation | HQ | ASM Code | ASM Name | RSM Code | RSM Name | Email (optional)`
+`Emp Code | Emp Name | Designation | HQ | ASM Code | ASM Name | RSM Code | RSM Name | Email (optional) | DRSM Code | DRSM Name`
 - Write the designation as in the Policy sheet (for example `Sr. VSO`, `ASM`). Spaces and dots don't matter.
 - If you fill in the email, only that email can log in with that Emp Code (stops people using a wrong code).
-- ASMs and RSMs see their team's report automatically once they log in with their own Emp Code.
+- ASMs, DRSMs and RSMs see their team's report and approvals automatically once they log in with their own Emp Code.
+- Leave a code blank when the person has no ASM / DRSM / RSM.
+- Changes to Master and Policy show in the app within 2 minutes (they are kept for 2 minutes to make the app faster).
+
+## Approvals
+"Submit for approval" sends the day's expense straight to the approver (it is written as "Final Submit",
+like in the old page, so the old approval page still works too).
+
+| Who submits | Goes to |
+|---|---|
+| TVSO, VSO, TDE, Sr. VSO | ASM. No ASM: DRSM. No DRSM: RSM. None: Admin |
+| TDM, ASM, Sr. ASM | RSM. No RSM: DRSM. None: Admin |
+
+- **Admin** = anyone with `ALL` in `Report Access` of the **Employees** sheet (HR). Admin can approve everything.
+- The approver opens **Report & Expense** in the app (or the web link) and taps the **Approvals** tab:
+  Approve, Reject (a reason is required) or Approve all.
+- The employee sees Approved / Rejected on the calendar and the reason. A rejected day can be corrected and submitted again.
+- An expense can be changed until it is approved. After approval it is locked.
+- Every submit, approve and reject is written to the **ApprovalLog** sheet.
+
+## Car permission
+- Car is **not eligible** until approved. When an employee chooses a car, the app asks for a car request.
+- The first request needs a photo of the vehicle **RC** (kept for later requests, can be changed).
+- The request goes to the same approver as expenses (above), and HR / Admin can approve it too.
+- One approval = **8 car working days in that month**. When the 8 days are used, the employee requests again.
+- Requests are in the **CarRequests** sheet. To change 8 days, change `CAR_DAYS_PER_APPROVAL` in `Code.gs`.
 
 ## 3. App update
 1. Upload all files from the zip to the GitHub repo and Commit (including the `.github` folder).
@@ -48,7 +73,9 @@ Share that folder with whoever approves expenses.
 3. Open **Report & Expense** > today's date.
 4. The first time, enter the Emp Code. Name, designation, HQ, ASM and RSM come from the Master.
 5. Just tap: travel mode (remembered for next time), Meeting, Night travel, Working with
-   (Alone / ASM / RSM). Add bills with a photo if any. Tap **Save expense**. All amounts come from the policy.
+   (Alone / ASM / RSM). Add bills with a photo if any. Tap **Submit for approval**. All amounts come from the policy.
+6. The **calendar** shows every date: HQ / EX-HQ / OS / Leave, km, and the expense amount
+   (green = approved, amber = waiting, red = rejected, grey km = expense not filled).
 
 ## How km are counted
 - **With meter readings**: the expense uses meter km (end minus start). The report also shows GPS km.

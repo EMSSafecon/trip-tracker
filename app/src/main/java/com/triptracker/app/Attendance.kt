@@ -93,6 +93,9 @@ object Attendance {
     private fun statusOn(c: Context, date: String) =
         load(c).optJSONObject(who(c) + "|" + date)?.optString("status")
 
+    /** Today's status of the logged-in person: Present, Late, Leave or null */
+    fun today(c: Context): String? = statusOn(c, dayKey(System.currentTimeMillis()))
+
     /** All days of the logged-in person */
     fun list(c: Context, onlyUnsynced: Boolean = false): JSONArray {
         val all = load(c)

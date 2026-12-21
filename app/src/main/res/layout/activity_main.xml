@@ -44,13 +44,25 @@
                 android:maxLines="1"
                 android:ellipsize="middle"/>
         </LinearLayout>
+        <TextView
+            android:id="@+id/today"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/chip_bg"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:textColor="#F1F5F9"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:visibility="gone"/>
     </LinearLayout>
 
     <!-- Map -->
+    <!-- Small map; tap to open it big -->
     <com.google.android.material.card.MaterialCardView
+        android:id="@+id/mapCard"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="150dp"
         android:layout_marginHorizontal="12dp"
         app:cardCornerRadius="20dp"
         app:cardElevation="0dp"
@@ -59,6 +71,32 @@
             android:id="@+id/map"
             android:layout_width="match_parent"
             android:layout_height="match_parent"/>
+        <TextView
+            android:id="@+id/mapTap"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="bottom|end"
+            android:padding="10dp"
+            android:text="⤢  Tap to open map"
+            android:textColor="#FFFFFF"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:shadowColor="#CC000000"
+            android:shadowRadius="6"
+            android:clickable="true"
+            android:focusable="true"
+            android:contentDescription="Open the map"/>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/mapClose"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:layout_gravity="top|end"
+            android:layout_margin="8dp"
+            android:text="✕  Close map"
+            android:textColor="#F1F5F9"
+            app:backgroundTint="#CC0F172A"
+            app:cornerRadius="24dp"
+            android:visibility="gone"/>
     </com.google.android.material.card.MaterialCardView>
 
     <!-- km and time -->
@@ -176,6 +214,7 @@
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/histHead"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
@@ -203,9 +242,10 @@
     </LinearLayout>
 
     <ScrollView
+        android:id="@+id/histScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="0.9">
+        android:layout_weight="1">
         <LinearLayout
             android:id="@+id/history"
             android:layout_width="match_parent"

@@ -67,6 +67,33 @@ details{margin-top:14px}summary{color:var(--blue);min-height:32px;cursor:pointer
 .photo{position:relative;overflow:hidden}.photo input{position:absolute;inset:0;opacity:0;min-height:0;height:100%}
 .photo:focus-within{outline:2px solid var(--blue)}
 .login{max-width:380px;margin:12vh auto 0}
+@keyframes sp{to{transform:rotate(360deg)}}#reload.spin{animation:sp 1s linear infinite}
+.tabs{display:flex;background:var(--card);border-radius:14px;padding:4px;margin-bottom:12px}
+.tabs button{flex:1;min-height:44px;border:0;background:none;border-radius:11px;font-weight:600;color:var(--mut)}
+.tabs button[aria-selected=true]{background:#0C4A6E;color:var(--text)}
+.cnt{display:inline-block;min-width:22px;padding:0 6px;border-radius:11px;background:var(--red);color:#fff;font-size:12px;line-height:20px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.cw{text-align:center;color:var(--mut);font-size:12px;padding-bottom:2px}
+.cc{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px;min-height:68px;padding:6px 1px 4px;border-radius:12px;border:1px solid transparent;background:var(--card);overflow:hidden}
+.cc b{font-size:15px;position:relative}.cc em{font-style:normal;font-size:10.5px;font-weight:700;letter-spacing:.2px}
+.cc small{font-size:10px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cc.fut{background:none;color:#334155}.cc.today{border-color:var(--blue)}
+.c-HQ em,.legend .c-HQ{color:var(--blue)}.c-EX em,.legend .c-EX{color:var(--green)}.c-OS em,.legend .c-OS{color:var(--violet)}
+.c-Leave{background:#3B1B22}.c-Leave em,.legend .c-Leave{color:var(--red)}.c-Off{background:#162033}.c-Off em{color:var(--mut)}.c-Run em{color:var(--amber)}
+.c-No b{color:var(--mut)}
+.c-HQ{box-shadow:inset 0 -3px 0 var(--blue)}.c-EX{box-shadow:inset 0 -3px 0 var(--green)}.c-OS{box-shadow:inset 0 -3px 0 var(--violet)}
+small.Approved{color:var(--green)}small.Pending{color:var(--amber)}small.Rejected{color:var(--red)}small.fill{color:var(--mut)}
+.late{position:absolute;top:0;right:-7px;width:6px;height:6px;border-radius:50%;background:var(--amber)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:12px;color:var(--mut)}
+.legend small{font-weight:700}
+.okline{margin-top:10px;color:var(--green)}
+.bar2{display:flex;align-items:center;gap:10px;margin-bottom:12px}.bar2 b{flex:1}
+.btn.sm{width:auto;min-height:40px;padding:0 14px;margin:0}
+.btn.ok{background:#15803D;border-color:#15803D;color:#fff}.btn.danger{background:#B91C1C;border-color:#B91C1C;color:#fff}
+.row .btn{margin-top:0}
+.ah{display:flex;gap:12px;align-items:center}.av.sm{flex:0 0 42px;height:42px;font-size:15px;border-radius:13px}
+.amt{font-size:18px;font-variant-numeric:tabular-nums}
+.empty{text-align:center;padding:50px 20px;color:var(--mut);font-size:40px}.empty p{font-size:15px;margin-top:8px}
 .chips button small,.tog small{display:block;font-size:11.5px;color:var(--mut);font-weight:400}
 .chips button{padding:6px 12px;line-height:1.25}
 .togs{display:grid;gap:8px}
@@ -205,6 +232,12 @@ function brief(addr) {
 var now = new Date(), S = { y: now.getFullYear(), m: now.getMonth(), who: '', open: null, note: '', loading: false };
 var L = { trips: [], attendance: [] }, R = null, F = null, loadNo = 0;
 
+var store = (function () { try { return APP ? window.localStorage : window.sessionStorage; } catch (e) { return null; } })();
+function cacheKey(from) { return 'rep|' + me() + '|' + from; }
+function getCache(from) { try { var t = store && store.getItem(cacheKey(from)); return t ? JSON.parse(t) : null; } catch (e) { return null; } }
+function putCache() { try { if (store && R && R.from) store.setItem(cacheKey(R.from), JSON.stringify(R)); } catch (e) {} }
+
+/** Shows the last saved copy at once, then refreshes from the server */
 function load() {
   var no = ++loadNo, from = key(new Date(S.y, S.m, 1)), to = key(new Date(S.y, S.m + 1, 0));
   S.loading = true; S.note = '';
@@ -212,16 +245,16 @@ function load() {
     call('report', { from: from, to: to }, function (r) {
       if (no !== loadNo) return;
       S.loading = false;
-      if (r.ok) R = r;
+      if (r.ok) { r.from = from; R = r; putCache(); }
       else if (r.auth === false && !APP) { token = null; return login(r.error); }
-      else S.note = APP ? 'Showing what is saved on this phone. ' + (r.error || '') : r.error;
+      else S.note = (R ? 'Showing the last saved copy. ' : APP ? 'Showing what is saved on this phone. ' : '') + (r.error || '');
       if (F && F.dirty) return;              // don't wipe a form that is being filled
       F = null; draw();
     });
   };
-  R = null; draw();
-  if (APP) call('local', {}, function (r) { if (no !== loadNo) return; L = r; if (!S.who) S.who = L.email; draw(); net(); });
-  else net();
+  var shown = function () { R = getCache(from); draw(); net(); };
+  if (APP) call('local', {}, function (r) { if (no !== loadNo) return; L = r; if (!S.who) S.who = L.email; shown(); });
+  else shown();
 }
 
 function me() { return (R && R.email) || L.email || ''; }
@@ -300,12 +333,14 @@ function draw() {
   if (S.open) return drawDay();
   F = null;
   $('title').textContent = 'Trip Report'; $('back').hidden = !APP; $('reload').hidden = false;
+  $('reload').classList.toggle('spin', !!S.loading);
+  if (S.tab === 'appr' && R && R.isApprover) return drawApprovals();
   var list = S.who === '*' ? people().reduce(function (a, p) { return a.concat(days(p.email).filter(function (d) {
       return d.trips.length || d.att || d.exp; })); }, []).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : nameOf(a.email).localeCompare(nameOf(b.email)); })
     : days(S.who || me());
   var work = list.filter(function (d) { return d.trips.length; });
   var sum = function (f) { return list.reduce(function (a, d) { return a + f(d); }, 0); };
-  var h = '<div class="bar"><button class="ic" data-a="prev" aria-label="Previous month">‹</button><b>' + MON[S.m] + ' ' + S.y +
+  var h = tabs() + '<div class="bar"><button class="ic" data-a="prev" aria-label="Previous month">‹</button><b>' + MON[S.m] + ' ' + S.y +
     '</b><button class="ic" data-a="next" aria-label="Next month"' + (S.y === now.getFullYear() && S.m === now.getMonth() ? ' disabled style="opacity:.35"' : '') + '>›</button></div>';
   h += '<div class="two">';
   if (people().length > 1) h += '<label class="fld"><span>Employee</span><select id="who"><option value="*">Everyone</option>' +
@@ -328,7 +363,8 @@ function draw() {
     list.filter(function (d) { return d.label === 'Leave'; }).length + '</b><span>Leave</span></div><div><b>' +
     sum(function (d) { return d.km; }).toFixed(1) + '</b><span>Total km</span></div><div><b>' +
     rs(sum(function (d) { return d.exp ? d.exp.grandTotal : 0; })) + '</b><span>Expense</span></div></div>';
-  if (S.loading) h += '<p class="mut" role="status">Loading…</p>';
+  if (S.loading && !R) h += '<p class="mut" role="status">Loading…</p>';
+  if (S.who !== '*') { $('main').innerHTML = h + calendar(list); if ($('who')) $('who').value = S.who || me(); return; }
   if (!list.length && !S.loading) h += '<p class="mut">Nothing recorded in this month.</p>';
   h += list.map(function (d) {
     var dt = keyDate(d.date), pl = placesOf(d), first = d.trips[0], last = d.trips[d.trips.length - 1];
@@ -338,7 +374,7 @@ function draw() {
       (first ? '<div class="mut">' + time(first.start) + ' to ' + time(last.end) + '</div>' : '') + '</span>' +
       '<span class="r">' + (first ? kms(d.km) + (d.dk.meter !== null ? '<br><span class="mut">Meter</span>' : '') +
         (d.dk.warn ? '<br><span class="Late">⚠ GPS ' + kms(d.dk.gps) + '</span>' : '') +
-        (d.email === me() && pol && has(pol.maxDay) && d.km > Number(pol.maxDay) ? '<br><span class="Late">⚠ ' + pol.maxDay + ' km limit crossed</span>' : '') : '') + (d.exp ? '<br>' + rs(d.exp.grandTotal) + '<br>' + '<span class="mut ' + esc(d.exp.state.split(' ')[0]) + '">' + esc(d.exp.state) + '</span>'
+        (d.email === me() && pol && has(pol.maxDay) && d.km > Number(pol.maxDay) ? '<br><span class="Late">⚠ ' + pol.maxDay + ' km limit crossed</span>' : '') : '') + (d.exp ? '<br>' + rs(d.exp.grandTotal) + '<br>' + '<span class="mut ' + stateCls(d.exp.state) + '">' + esc(stateLabel(d.exp.state)) + '</span>'
         : first ? '<br><span class="mut">Expense not filled</span>' : '') + '</span></button>';
   }).join('');
   $('main').innerHTML = h;
@@ -413,17 +449,20 @@ function formFrom(x, d) {
 
 function drawExpense(d) {
   var box = $('exp'), x = d.exp, own = APP && d.email === me();
-  var locked = x && (!x.fromApp || x.state === 'Approved' || x.state === 'Final Submit');
+  var locked = x && (!x.fromApp || x.state === 'Approved');
   if (x && (!own || locked || !F)) {
     var changed = x.fromApp && d.trips.length && Math.abs(x.km - d.km) > 0.05;
-    box.innerHTML = '<section class="card"><h2>Expense ' + tag(x.state) + '</h2><p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
+    box.innerHTML = '<section class="card"><h2>Expense ' + stateTag(x.state) + '</h2>' +
+      (x.state === 'Final Submit' && own && profile() && profile().approver ? '<p class="mut" style="margin:-4px 0 8px">Waiting for ' + esc(profile().approver) + '</p>' : '') +
+      (x.decided ? '<div class="msg ' + (x.decided.action === 'Rejected' ? 'bad' : 'ok') + '" style="margin-bottom:10px">' + esc(x.decided.action) + ' by ' + esc(x.decided.by) +
+        (x.decided.at ? ' on ' + esc(x.decided.at) : '') + (x.decided.remark ? ': ' + esc(x.decided.remark) : '') + '</div>' : '') + '<p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
       (x.workingWithName ? ' &nbsp;•&nbsp; 🤝 ' + esc(x.workingWithName) : '') + '</p>' +
       (x.fromApp && d.auto && x.workingStatus !== d.auto ? '<p class="Late" style="margin-top:6px">Changed by hand. By km and location it was ' + esc(d.auto) + '.</p>' : '') +
       table(Object.assign({ noTA: x.workingStatus === 'HQ' && !x.travelFare && !x.publicTransport && !TA_ON_HQ }, x)) +
       x.bills.map(function (b) { return '<p style="margin-top:8px">🧾 Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) +
         (/^https:\/\//.test(b.photo) ? ' <a target="_blank" rel="noopener" href="' + esc(b.photo) + '">Photo</a>' : '') + '</p>'; }).join('') +
       (changed ? '<div class="msg" style="margin-top:12px">The km changed after saving (now ' + kms(d.km) + '). Please save the expense again.</div>' : '') +
-      (own && !locked ? '<button class="btn" data-a="edit">✏️ Change expense</button>' : '') + '</section>';
+      (own && !locked ? '<button class="btn" data-a="edit">✏️ ' + (x.state === 'Rejected' ? 'Correct and submit again' : 'Change expense') + '</button>' : '') + '</section>';
     return;
   }
   if (!own || !d.trips.length) { if (d.trips.length) box.innerHTML = '<p class="mut">Expense not filled yet.</p>'; return; }
@@ -452,6 +491,7 @@ function drawExpense(d) {
     '<p class="mut" style="margin-top:6px">' + esc(why) + '</p>' +
     '<span class="lab" style="margin-top:16px">How did you travel?</span><div class="chips">' + MODES.map(function (v) {
       var r = farePerKm(pol, v); return chip('mode', v, F.mode === v, v + (r ? '<small>₹' + r + '/km</small>' : '<small>ticket</small>')); }).join('') + '</div>' +
+    carBox(d) +
     (F.mode === 'Public Transport' && ta ? '<label class="fld"><span>Bus / train / auto fare (₹)</span><input data-f="pt" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(F.pt) + '"></label>' : '') +
     '<span class="lab" style="margin-top:16px">Anything else today? (just tap)</span><div class="togs">' +
       tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) +
@@ -466,7 +506,8 @@ function drawExpense(d) {
         '<input placeholder="What for?" aria-label="Bill remark" maxlength="200" data-b="' + i + '" data-f="remark" value="' + esc(b.remark) + '"></div>' +
         '<label class="btn photo">' + (b.photo || b.keep ? '📷 Photo added ✓ (change)' : '📷 Bill photo') + '<input type="file" accept="image/*" data-p="' + i + '"></label></div>';
     }).join('') + (F.bills.length < 4 ? '<button class="btn" data-a="addbill">+ Add bill (parking, toll…)</button>' : '') +
-    '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">✓ Save expense</button></section>';
+    '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">✓ Submit for approval</button>' +
+    (profile().approver ? '<p class="mut" style="text-align:center;margin-top:8px">Goes to ' + esc(profile().approver) + '</p>' : '') + '</section>';
   totals(d);
 }
 
@@ -485,16 +526,129 @@ function say(t, ok) { var m = $('fmsg'); if (m) m.innerHTML = '<div class="msg '
 function save(btn) {
   var d = current(), ta = F.ws !== 'HQ' || TA_ON_HQ;
   if (!F.mode) return say('Choose how you travelled');
+  if (/^Car/.test(F.mode) && carLeft(d) <= 0) return say('Not eligible for car on this date. Send a car request first, or choose another travel mode');
   if (F.mode === 'Public Transport' && ta && !(Number(F.pt) > 0)) return say('Enter the bus / train / auto fare');
   if (F.bills.some(function (b) { return !(Number(b.amt) > 0); })) return say('Enter the amount of every bill, or remove the bill');
-  btn.disabled = true; btn.textContent = 'Saving…';
+  btn.disabled = true; btn.textContent = 'Submitting…';
   call('saveExpense', { date: d.date, workingStatus: F.ws, travelMode: F.mode, publicTransport: F.mode === 'Public Transport' && ta ? F.pt : '',
     meeting: !!F.meeting, night: !!F.night, hotelByDesk: !!(F.hotel && F.ws === 'OS'), withAsm: !!F.asm, withRsm: !!F.rsm,
     bills: F.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
-    if (!r.ok) { btn.disabled = false; btn.textContent = '✓ Save expense'; return say(r.error); }
-    F = null; load();
+    if (!r.ok) { btn.disabled = false; btn.textContent = '✓ Submit for approval'; return say(r.error); }
+    var x = r.expense;
+    if (R.profile) R.profile.travelMode = F.mode;          // remembered for the next day
+    R.expenses = R.expenses.filter(function (e) { return !(e.email === x.email && e.date === x.date); }).concat([x]);
+    F = null; putCache(); drawDay(); scrollTo(0, 0);
   });
 }
+
+function stateLabel(st) { return st === 'Final Submit' ? 'Waiting for approval' : st === 'Pending' ? 'Not submitted' : st; }
+function stateCls(st) { return st === 'Approved' ? 'Approved' : st === 'Rejected' ? 'Rejected' : 'Pending'; }
+function stateTag(st) { return '<span class="tag ' + stateCls(st) + '">' + esc(stateLabel(st)) + '</span>'; }
+
+function tabs() {
+  if (!R || !R.isApprover) return '';
+  var n = R.approvals.length;
+  return '<div class="tabs" role="tablist"><button role="tab" data-a="tab" data-v="cal" aria-selected="' + (S.tab !== 'appr') + '">📅 Calendar</button>' +
+    '<button role="tab" data-a="tab" data-v="appr" aria-selected="' + (S.tab === 'appr') + '">✅ Approvals' + (n ? ' <span class="cnt">' + n + '</span>' : '') + '</button></div>';
+}
+
+/** Month as a calendar. Each date shows its status, km and expense. */
+function calendar(list) {
+  var by = {}, today = key(new Date()), first = new Date(S.y, S.m, 1).getDay(), n = new Date(S.y, S.m + 1, 0).getDate();
+  list.forEach(function (d) { by[d.date] = d; });
+  var short = { 'HQ': 'HQ', 'EX-HQ': 'EX', 'OS': 'OS', 'Leave': 'Leave', 'Weekly off': 'Off', 'Holiday': 'Holiday', 'Trip running': 'Live', 'No trip saved': '—' };
+  var h = '<div class="cal" role="grid">' + WD.map(function (w) { return '<span class="cw">' + w + '</span>'; }).join('');
+  for (var b = 0; b < first; b++) h += '<span></span>';
+  for (var i = 1; i <= n; i++) {
+    var k = key(new Date(S.y, S.m, i)), d = by[k];
+    if (!d) { h += '<span class="cc fut"><b>' + i + '</b></span>'; continue; }
+    var x = d.exp, lab = short[d.label] || '';
+    var cls = d.label === 'EX-HQ' ? 'EX' : d.label === 'Trip running' ? 'Run' : /^(Holiday|Weekly)/.test(d.label) ? 'Off' : d.label.split(' ')[0];
+    h += '<button class="cc c-' + esc(cls) + (k === today ? ' today' : '') + '" data-d="' + k + '" data-e="' + esc(d.email) + '" aria-label="' + esc(niceDate(k) + ', ' + d.label +
+        (d.trips.length ? ', ' + kms(d.km) : '') + (x ? ', expense ' + rs(x.grandTotal) + ' ' + stateLabel(x.state) : d.trips.length ? ', expense not filled' : '')) + '">' +
+      '<b>' + i + (d.late ? '<i class="late" title="Late"></i>' : '') + '</b>' + (lab ? '<em>' + esc(lab) + '</em>' : '') +
+      (x ? '<small class="' + stateCls(x.state) + '">' + rs(x.grandTotal) + '</small>' : d.trips.length ? '<small class="fill">' + Math.round(d.km) + ' km</small>' : '') + '</button>';
+  }
+  h += '</div><div class="legend"><span class="c-HQ">HQ</span><span class="c-EX">EX-HQ</span><span class="c-OS">OS</span><span class="c-Leave">Leave</span>' +
+    '<span><small class="Approved">₹</small> Approved</span><span><small class="Pending">₹</small> Waiting</span><span><small class="Rejected">₹</small> Rejected</span><span><small class="fill">km</small> Expense not filled</span></div>';
+  var todo = list.filter(function (d) { return d.trips.length && !d.running && d.email === me() && (!d.exp || d.exp.state === 'Rejected'); });
+  if (todo.length) h += '<div class="msg" style="margin-top:12px">' + todo.length + ' day' + (todo.length > 1 ? 's need' : ' needs') + ' an expense. Tap a date with km to fill it.</div>';
+  return h;
+}
+
+/** Car days left on this date (the day being changed does not count as used) */
+function carLeft(d) {
+  var c = R && R.car;
+  if (!c) return 0;
+  return c.left + (d.exp && /^Car/.test(d.exp.travelMode) ? 1 : 0);
+}
+
+function carBox(d) {
+  var c = R && R.car;
+  if (!/^Car/.test(F.mode) || !c) return '';
+  var left = carLeft(d);
+  if (left > 0) return '<p class="okline">🚗 Car allowed: ' + left + ' of ' + c.allowed + ' days left this month</p>';
+  var h = '<div class="msg bad" style="margin-top:12px"><b>Not eligible for car</b><br>' + (c.pending
+    ? 'Your car request is waiting for approval from ' + esc(c.pendingWith) + '.'
+    : (c.allowed ? 'All ' + c.allowed + ' approved car days of this month are used.' : 'Working by car needs approval first.') +
+      ' One approval allows ' + c.perApproval + ' car days in the month.' + (c.rejected ? '<br>Last request rejected: ' + esc(c.rejected) : '')) + '</div>';
+  if (!c.pending) {
+    h += '<label class="btn photo">' + (F.rc ? '📷 RC photo added ✓ (change)' : c.hasRC ? '📷 Change RC photo (optional, RC on file ✓)' : '📷 Add vehicle RC photo (required)') +
+      '<input type="file" accept="image/*" data-rc="1"></label>' +
+      '<button class="btn p" data-a="carreq"' + (!F.rc && !c.hasRC ? ' disabled' : '') + '>Request car approval</button>';
+  }
+  return h;
+}
+
+function drawApprovals() {
+  $('title').textContent = 'Approvals';
+  var items = R.approvals, h = tabs();
+  if (S.note) h += '<div class="msg ok" role="status">' + esc(S.note) + '</div>';
+  var exps = items.filter(function (it) { return it.kind === 'expense'; });
+  if (!items.length) h += '<div class="empty">✅<p>Nothing is waiting for your approval.</p></div>';
+  else h += '<div class="bar2"><b>' + items.length + ' waiting</b>' + (exps.length > 1 ? '<button class="btn sm" data-a="apall">' +
+    (S.confirmAll ? 'Tap again to approve ' + exps.length + ' expenses' : 'Approve all expenses') + '</button>' : '') + '</div>';
+  var link = function (u, lab) { return /^https:\/\//.test(u || '') ? '<a target="_blank" rel="noopener" href="' + esc(u) + '">' + lab + '</a>' : ''; };
+  h += items.map(function (it, n) {
+    var head = '<div class="ah"><div class="av sm">' + esc((it.name || '?').split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()) + '</div>' +
+      '<div style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="mut">' + esc(it.designation) + ' • ' + esc(it.empCode) + '</div></div>';
+    var body;
+    if (it.kind === 'car') {
+      body = head + '<span class="tag Pending">Car request</span></div><p style="margin-top:10px">Wants to work by car in <b>' + esc(MON[+it.month.slice(5) - 1] + ' ' + it.month.slice(0, 4)) +
+        '</b> (' + (R.car ? R.car.perApproval : 8) + ' days). Requested on ' + esc(it.requested) + '.</p><p style="margin-top:6px">' + link(it.rcPhoto, '📄 View RC photo') + '</p>';
+    } else {
+      var who = people().filter(function (p) { return p.empCode === it.empCode; })[0];
+      body = head + '<b class="amt">' + rs(it.grandTotal) + '</b></div><p style="margin-top:10px">' + esc(niceDate(it.date)) + ' &nbsp;' + tag(it.workingStatus || 'HQ') + '</p>' +
+        '<p class="mut">' + esc(it.travelMode) + ', ' + kms(it.km) + (it.places ? ' • ' + esc(it.places) : '') + '</p>' +
+        (it.workingWithName ? '<p class="mut">🤝 ' + esc(it.workingWithName) + '</p>' : '') +
+        '<details><summary>Details</summary>' + table(Object.assign({ noTA: it.workingStatus === 'HQ' && !it.travelFare && !it.publicTransport }, it)) +
+        (has(it.startOdo) && it.startOdo !== '' ? '<p style="margin-top:8px">🚗 Meter ' + esc(it.startOdo) + ' → ' + esc(it.endOdo) + ' ' + link(it.startOdoPhoto, 'start photo') + ' ' + link(it.endOdoPhoto, 'end photo') + '</p>' : '') +
+        it.bills.map(function (b) { return '<p style="margin-top:6px">🧾 ' + rs(b.amt) + ' ' + esc(b.remark) + ' ' + link(b.photo, 'photo') + '</p>'; }).join('') +
+        (who && it.date.slice(0, 7) === key(new Date(S.y, S.m, 1)).slice(0, 7) ? '<button class="btn" data-a="openday" data-d="' + it.date + '" data-e="' + esc(who.email) + '">See trips of this day</button>' : '') +
+        '</details>';
+    }
+    return '<section class="card appr" id="ap' + n + '">' + body +
+      (S.rejecting === n ? '<label class="fld"><span>Reason for rejecting</span><input id="why" maxlength="300"></label>' +
+        '<div class="row" style="margin-top:10px"><button class="btn" data-a="cancelrej">Cancel</button><button class="btn danger" data-a="rej2" data-i="' + n + '">Reject</button></div>'
+        : '<div class="row" style="margin-top:12px"><button class="btn" data-a="rej" data-i="' + n + '">✕ Reject</button><button class="btn ok" data-a="appr" data-i="' + n + '">✓ Approve</button></div>') +
+      '</section>';
+  }).join('');
+  $('main').innerHTML = h;
+  if ($('why')) $('why').focus();
+}
+
+function decide(list, action, remark, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = action === 'Approved' ? 'Approving…' : 'Rejecting…'; }
+  call('decide', { items: list.map(function (it) { return { kind: it.kind, id: it.id }; }), remark: remark || '', decision: action }, function (r) {
+    if (!r.ok) { S.note = ''; if (btn) btn.disabled = false; drawApprovals(); return alertMsg(r.error); }
+    var ids = list.map(function (it) { return it.id; });
+    R.approvals = R.approvals.filter(function (it) { return ids.indexOf(it.id) < 0; });
+    S.rejecting = null; S.confirmAll = false;
+    S.note = r.done + (r.done > 1 ? ' items ' : ' item ') + action.toLowerCase() + '.';
+    putCache(); drawApprovals();
+  });
+}
+function alertMsg(t) { var m = document.createElement('div'); m.className = 'msg bad'; m.setAttribute('role', 'alert'); m.textContent = t; $('main').prepend(m); scrollTo(0, 0); }
 
 function readPhoto(file, done) {
   var img = new Image(), url = URL.createObjectURL(file);
@@ -531,7 +685,7 @@ $('back').onclick = function () { if (!window.__back() && APP) call('close', {},
 $('reload').onclick = load;
 $('main').addEventListener('click', function (e) {
   var b = e.target.closest('[data-d],[data-a]'); if (!b) return;
-  if (b.dataset.d) { S.y0 = scrollY; S.open = { date: b.dataset.d, email: b.dataset.e }; F = null; draw(); return scrollTo(0, 0); }
+  if (b.dataset.d && !b.dataset.a) { S.y0 = scrollY; S.open = { date: b.dataset.d, email: b.dataset.e }; F = null; draw(); return scrollTo(0, 0); }
   var a = b.dataset.a, d = S.open && current();
   if (a === 'prev') month(-1);
   else if (a === 'next') month(1);
@@ -543,6 +697,21 @@ $('main').addEventListener('click', function (e) {
   else if (a === 'addbill') { F.bills.push({ amt: '', remark: '', keep: 0 }); F.dirty = true; drawExpense(d); }
   else if (a === 'delbill') { F.bills.splice(+b.dataset.i, 1); F.dirty = true; drawExpense(d); }
   else if (a === 'save') save(b);
+  else if (a === 'tab') { S.tab = b.dataset.v; S.note = ''; S.rejecting = null; S.confirmAll = false; draw(); scrollTo(0, 0); }
+  else if (a === 'appr') decide([R.approvals[+b.dataset.i]], 'Approved', '', b);
+  else if (a === 'rej') { S.rejecting = +b.dataset.i; drawApprovals(); }
+  else if (a === 'cancelrej') { S.rejecting = null; drawApprovals(); }
+  else if (a === 'rej2') { var why = $('why').value.trim(); if (!why) { $('why').focus(); return; } decide([R.approvals[+b.dataset.i]], 'Rejected', why, b); }
+  else if (a === 'apall') { if (!S.confirmAll) { S.confirmAll = true; drawApprovals(); return; }
+    decide(R.approvals.filter(function (it) { return it.kind === 'expense'; }), 'Approved', '', b); }
+  else if (a === 'openday') { S.tab = 'cal'; S.y0 = 0; S.open = { date: b.dataset.d, email: b.dataset.e }; F = null; draw(); scrollTo(0, 0); }
+  else if (a === 'carreq') {
+    b.disabled = true; b.textContent = 'Sending…';
+    call('carRequest', { month: d.date.slice(0, 7), rcPhoto: F.rc || '' }, function (r) {
+      if (!r.ok) { b.disabled = false; b.textContent = 'Request car approval'; return say(r.error); }
+      R.car = r.car; F.rc = null; putCache(); drawExpense(current());
+    });
+  }
   else if (a === 'link') {
     if (!$('emp').value.trim()) return say('Enter your Emp Code');
     b.disabled = true;
@@ -560,6 +729,8 @@ $('main').addEventListener('change', function (e) {
     var d = keyDate(t.value), same = d.getFullYear() === S.y && d.getMonth() === S.m;
     S.open = { date: t.value, email: S.who && S.who !== '*' ? S.who : me() }; S.y = d.getFullYear(); S.m = d.getMonth();
     if (same) draw(); else load();
+  } else if (t.dataset.rc && t.files[0]) {
+    readPhoto(t.files[0], function (u) { if (!u) return say('This photo could not be read'); F.rc = u; F.dirty = true; drawExpense(current()); });
   } else if (t.dataset.p && t.files[0]) {
     var b = F.bills[+t.dataset.p];
     readPhoto(t.files[0], function (u) { if (!u) return say('This photo could not be read'); b.photo = u; b.keep = 0; F.dirty = true; drawExpense(current()); });
