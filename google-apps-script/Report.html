@@ -93,6 +93,7 @@ small.Approved{color:var(--green)}small.Pending{color:var(--amber)}small.Rejecte
 .row .btn{margin-top:0}
 .ah{display:flex;gap:12px;align-items:center}.av.sm{flex:0 0 42px;height:42px;font-size:15px;border-radius:13px}
 .amt{font-size:18px;font-variant-numeric:tabular-nums}
+.sec{font-size:15px;margin:20px 0 10px;color:var(--mut)}.card.view{padding:12px 14px}
 .empty{text-align:center;padding:50px 20px;color:var(--mut);font-size:40px}.empty p{font-size:15px;margin-top:8px}
 .chips button small,.tog small{display:block;font-size:11.5px;color:var(--mut);font-weight:400}
 .chips button{padding:6px 12px;line-height:1.25}
@@ -453,7 +454,7 @@ function drawExpense(d) {
   if (x && (!own || locked || !F)) {
     var changed = x.fromApp && d.trips.length && Math.abs(x.km - d.km) > 0.05;
     box.innerHTML = '<section class="card"><h2>Expense ' + stateTag(x.state) + '</h2>' +
-      (x.state === 'Final Submit' && own && profile() && profile().approver ? '<p class="mut" style="margin:-4px 0 8px">Waiting for ' + esc(profile().approver) + '</p>' : '') +
+      (x.state === 'Submitted' && x.approver ? '<p class="mut" style="margin:-4px 0 8px">Waiting for ' + esc(x.approver) + '</p>' : '') +
       (x.decided ? '<div class="msg ' + (x.decided.action === 'Rejected' ? 'bad' : 'ok') + '" style="margin-bottom:10px">' + esc(x.decided.action) + ' by ' + esc(x.decided.by) +
         (x.decided.at ? ' on ' + esc(x.decided.at) : '') + (x.decided.remark ? ': ' + esc(x.decided.remark) : '') + '</div>' : '') + '<p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
       (x.workingWithName ? ' &nbsp;•&nbsp; 🤝 ' + esc(x.workingWithName) : '') + '</p>' +
@@ -521,7 +522,12 @@ function totals(d) {
     (c.da === null ? '<div class="msg bad" style="margin-top:10px">' + esc(F.ws) + ' DA is not in the Policy sheet. Please contact the admin.</div>' : '');
 }
 
-function say(t, ok) { var m = $('fmsg'); if (m) m.innerHTML = '<div class="msg ' + (ok ? 'ok' : 'bad') + '" role="alert" style="margin:12px 0 0">' + esc(t) + '</div>'; }
+function say(t, ok) {
+  var m = $('fmsg');
+  if (!m) return alertMsg(t);
+  m.innerHTML = '<div class="msg ' + (ok ? 'ok' : 'bad') + '" role="alert" style="margin:12px 0 0">' + esc(t) + '</div>';
+  m.scrollIntoView({ block: 'center' });
+}
 
 function save(btn) {
   var d = current(), ta = F.ws !== 'HQ' || TA_ON_HQ;
@@ -536,12 +542,13 @@ function save(btn) {
     if (!r.ok) { btn.disabled = false; btn.textContent = '✓ Submit for approval'; return say(r.error); }
     var x = r.expense;
     if (R.profile) R.profile.travelMode = F.mode;          // remembered for the next day
+    if (r.car) R.car = r.car;
     R.expenses = R.expenses.filter(function (e) { return !(e.email === x.email && e.date === x.date); }).concat([x]);
     F = null; putCache(); drawDay(); scrollTo(0, 0);
   });
 }
 
-function stateLabel(st) { return st === 'Final Submit' ? 'Waiting for approval' : st === 'Pending' ? 'Not submitted' : st; }
+function stateLabel(st) { return st === 'Submitted' ? 'Waiting for approval' : st; }
 function stateCls(st) { return st === 'Approved' ? 'Approved' : st === 'Rejected' ? 'Rejected' : 'Pending'; }
 function stateTag(st) { return '<span class="tag ' + stateCls(st) + '">' + esc(stateLabel(st)) + '</span>'; }
 
@@ -595,7 +602,7 @@ function carBox(d) {
   if (!c.pending) {
     h += '<label class="btn photo">' + (F.rc ? '📷 RC photo added ✓ (change)' : c.hasRC ? '📷 Change RC photo (optional, RC on file ✓)' : '📷 Add vehicle RC photo (required)') +
       '<input type="file" accept="image/*" data-rc="1"></label>' +
-      '<button class="btn p" data-a="carreq"' + (!F.rc && !c.hasRC ? ' disabled' : '') + '>Request car approval</button>';
+      '<button class="btn p" data-a="carreq">Request car approval</button><div id="carmsg"></div>';
   }
   return h;
 }
@@ -632,6 +639,13 @@ function drawApprovals() {
         '<div class="row" style="margin-top:10px"><button class="btn" data-a="cancelrej">Cancel</button><button class="btn danger" data-a="rej2" data-i="' + n + '">Reject</button></div>'
         : '<div class="row" style="margin-top:12px"><button class="btn" data-a="rej" data-i="' + n + '">✕ Reject</button><button class="btn ok" data-a="appr" data-i="' + n + '">✓ Approve</button></div>') +
       '</section>';
+  }).join('');
+  var others = R.others || [];
+  if (others.length) h += '<h3 class="sec">Waiting with others in your team (' + others.length + ')</h3>' + others.map(function (it) {
+    return '<section class="card view"><div class="ah"><div class="av sm">' + esc((it.name || '?').split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()) + '</div>' +
+      '<div style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="mut">' + esc(it.designation) + ' • ' +
+      (it.kind === 'car' ? 'Car request, ' + esc(it.month) : esc(niceDate(it.date)) + ' • ' + esc(it.workingStatus) + ' • ' + kms(it.km)) + '</div>' +
+      '<div class="mut">With ' + esc(it.approver || 'Admin') + '</div></div>' + (it.kind === 'car' ? '' : '<b class="amt">' + rs(it.grandTotal) + '</b>') + '</div></section>';
   }).join('');
   $('main').innerHTML = h;
   if ($('why')) $('why').focus();
@@ -706,9 +720,11 @@ $('main').addEventListener('click', function (e) {
     decide(R.approvals.filter(function (it) { return it.kind === 'expense'; }), 'Approved', '', b); }
   else if (a === 'openday') { S.tab = 'cal'; S.y0 = 0; S.open = { date: b.dataset.d, email: b.dataset.e }; F = null; draw(); scrollTo(0, 0); }
   else if (a === 'carreq') {
+    var cm = function (t, ok) { $('carmsg').innerHTML = '<div class="msg ' + (ok ? 'ok' : 'bad') + '" role="alert" style="margin-top:10px">' + esc(t) + '</div>'; $('carmsg').scrollIntoView({ block: 'center' }); };
+    if (!F.rc && !(R.car && R.car.hasRC)) return cm('Please add a photo of the vehicle RC first (tap the button above).');
     b.disabled = true; b.textContent = 'Sending…';
     call('carRequest', { month: d.date.slice(0, 7), rcPhoto: F.rc || '' }, function (r) {
-      if (!r.ok) { b.disabled = false; b.textContent = 'Request car approval'; return say(r.error); }
+      if (!r.ok) { b.disabled = false; b.textContent = 'Request car approval'; return cm(r.error); }
       R.car = r.car; F.rc = null; putCache(); drawExpense(current());
     });
   }

@@ -9,7 +9,6 @@ The admin does this once. Do it in this order: Google Sheet first, then GitHub.
    If the Report file already exists, replace its code.
 4. At the top, choose the function **setup**, click **Run** and **Allow** the permissions
    (Drive permission is for bill and meter photos).
-   This Google account needs edit access to the "EXPENSES DETAILS" sheet.
 5. **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same.
    Do not choose "New deployment", it changes the URL.
 
@@ -28,8 +27,12 @@ Paste your employee master into the **Master** sheet, one row per employee:
 - Changes to Master and Policy show in the app within 2 minutes (they are kept for 2 minutes to make the app faster).
 
 ## Approvals
-"Submit for approval" sends the day's expense straight to the approver (it is written as "Final Submit",
-like in the old page, so the old approval page still works too).
+Everything is in this one spreadsheet. Expenses go to the **Expenses** sheet (one row per person per day,
+with all amounts, bills, meter readings, photos and the status). The old "EXPENSES DETAILS" sheet and the
+old Expense Report page are no longer used.
+
+"Submit for approval" sends the day's expense straight to the approver. Status: **Submitted** (waiting),
+**Approved** or **Rejected**, with who decided, when and the reason.
 
 | Who submits | Goes to |
 |---|---|
@@ -39,6 +42,7 @@ like in the old page, so the old approval page still works too).
 - **Admin** = anyone with `ALL` in `Report Access` of the **Employees** sheet (HR). Admin can approve everything.
 - The approver opens **Report & Expense** in the app (or the web link) and taps the **Approvals** tab:
   Approve, Reject (a reason is required) or Approve all.
+- RSM / DRSM also see, read only, everything in their team that is waiting with an ASM, and the whole team's calendar.
 - The employee sees Approved / Rejected on the calendar and the reason. A rejected day can be corrected and submitted again.
 - An expense can be changed until it is approved. After approval it is locked.
 - Every submit, approve and reject is written to the **ApprovalLog** sheet.
@@ -107,7 +111,7 @@ Share that folder with whoever approves expenses.
 | Leave | No trip started by 9:30 AM |
 | Late | Trip started after 9:30 AM: Leave changes to Late |
 | Holidays | No Leave on Sundays and on dates in the **Holidays** sheet |
-| Expense lock | After Final Submit or Approved it can't be changed in the app. If Rejected, it can be corrected and saved again |
+| Expense lock | Can be changed until approved. After approval it is locked. If Rejected, it can be corrected and submitted again |
 
 An employee can change the working status by hand, but the report then says "Changed by hand".
 
@@ -116,23 +120,3 @@ in `Code.gs`, `Report.html` and `app/src/main/assets/report.html`.
 
 Keep **Battery > Unrestricted** and **Autostart** ON on the phone, otherwise the 9:30 notification can come late.
 Leave is still marked as soon as the app is opened.
-
-## Two bugs in the old Expense Report page (fix them in that page's code)
-**1. Approve / Reject disappears.** After approving a Final Submitted entry, it shows "Final Submit" again when the page is reopened.
-In `getReportData` replace:
-```js
-var finalApproval = (submitStatus === 'Final Submit') ? 'Final Submit' : approvalStatus;
-```
-with:
-```js
-var finalApproval = approvalStatus || submitStatus;
-```
-**2. Text gets cut when editing.** Text that starts with a number, like the remark "2 days parking", becomes just `2`.
-In `updateEntry` replace:
-```js
-var num = parseFloat(val);
-```
-with:
-```js
-var num = /^\s*-?\d+(\.\d+)?\s*$/.test(String(val)) ? parseFloat(val) : NaN;
-```

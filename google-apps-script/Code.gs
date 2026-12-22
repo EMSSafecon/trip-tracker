@@ -19,23 +19,16 @@
  *   Policy     – Domestic Travel Policy per designation (DA, food, meeting, night, per km, km limits)
  *   Master     – Emp Code, Designation, HQ, ASM, RSM and DRSM of every employee (paste it from your master)
  *   CarRequests – requests to work by car (RC photo); each approval allows CAR_DAYS_PER_APPROVAL car days in that month
+ *   Expenses   – one row per person per day: km, allowances, bills, status (Submitted / Approved / Rejected)
  *   ApprovalLog – who submitted, approved or rejected what, and when
  *   Holidays   – dates on which nobody is marked on leave
  *
- * Day expenses are written into the existing expense sheet (EXPENSE_SHEET_ID below),
- * so the existing Expense Report page and its approvals keep working unchanged.
+ * Everything lives in this spreadsheet. The old "EXPENSES DETAILS" sheet and its page are not used.
  */
 
-var EXPENSE_SHEET_ID = '16Np59JR-gCKVfSrnfapBjD8kXehOscorsu6Da6_qDg8';
-var EXPENSE_SHEET_NAME = 'EXPENSES DETAILS';
 var TZ = 'Asia/Kolkata';
-var WORKING_TEXT = 'Working';                    // written to the "Status" column (G)
-var WORK_STATUSES = ['HQ', 'EX-HQ', 'OS'];       // written to the "Working Status" column (H)
-var BILL_FOLDER = 'Trip Tracker Bills';          // Google Drive folder for bill and meter photos
-var EXP_COLS = 38;                               // A..AL are written in one go
-var EXP_ASM_COLS = 40, EXP_RSM_COLS = 44;        // AN-AO (ASM name, code) and AR-AS (RSM name, code) for the old approval page.
-                                                 // AM, AP, AQ, AT onwards (approval, passcodes) are never touched
-var EXP_APPROVAL_COL = 42, EXP_SUBMIT_COL = 46, EXP_SUBMIT_DATE_COL = 47;
+var WORK_STATUSES = ['HQ', 'EX-HQ', 'OS'];
+var BILL_FOLDER = 'Trip Tracker Bills';          // Google Drive folder for bill, meter and RC photos
 var CAR_DAYS_PER_APPROVAL = 8;                   // one car approval = this many car working days in that month
 var CACHE_SECONDS = 120;                         // Master / Policy / Employees are cached this long (faster)
 
@@ -65,10 +58,22 @@ var HEADERS = {
   CarRequests: ['Request ID', 'Email', 'Emp Code', 'Name', 'Designation', 'Month', 'RC Photo', 'Requested At',
                 'Approver Code', 'Approver', 'Status', 'Decided By', 'Decided At', 'Remark'],
   ApprovalLog: ['Entry Code', 'Email', 'Date', 'Action', 'By Email', 'By Name', 'At', 'Remark'],
+  Expenses: ['Entry Code', 'Email', 'Emp Code', 'Emp Name', 'Designation', 'HQ', 'Date', 'Working Status', 'From', 'Places',
+             'Travel Mode', 'Start Meter', 'End Meter', 'KM', 'Travel Fare', 'DA', 'Meeting Allowance', 'Night Travel',
+             'Public Transport', 'Bills Total', 'Grand Total', 'Working With',
+             'Bill 1 Amount', 'Bill 1 For', 'Bill 1 Photo', 'Bill 2 Amount', 'Bill 2 For', 'Bill 2 Photo',
+             'Bill 3 Amount', 'Bill 3 For', 'Bill 3 Photo', 'Bill 4 Amount', 'Bill 4 For', 'Bill 4 Photo',
+             'Start Meter Photo', 'End Meter Photo', 'Status', 'Submitted At', 'Approver', 'Decided By', 'Decided At', 'Remark'],
   Holidays: ['Date', 'Holiday']
 };
 
 // Domestic Travel Policy (Annexure-I). Car: Diesel/CNG and Petrol rates as in the old Expense Report page.
+// Column positions in the Expenses sheet (0 = column A)
+var X = { code: 0, email: 1, empCode: 2, name: 3, desig: 4, hq: 5, date: 6, ws: 7, from: 8, places: 9, mode: 10,
+          startOdo: 11, endOdo: 12, km: 13, fare: 14, da: 15, meet: 16, night: 17, pt: 18, billsTotal: 19, total: 20,
+          withName: 21, bill1: 22, startOdoPhoto: 34, endOdoPhoto: 35, status: 36, submitted: 37, approver: 38,
+          decidedBy: 39, decidedAt: 40, remark: 41 };
+
 var DEFAULT_POLICY = [
   ['TVSO',    'VSO', 3.65, 6.75, 6.75, 7.75, 150, 200,  700, '', 100, 100, 150, 2400],
   ['VSO',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, '', 150, 100, 150, 2400],
@@ -138,7 +143,6 @@ function withSession(req, fn) {
 function setup() {
   ensureSheets();
   MailApp.getRemainingDailyQuota();
-  if (!expenseSheet()) throw new Error('Sheet "' + EXPENSE_SHEET_NAME + '" not found');
   billFolder();
   Logger.log('Setup done. Now Deploy > New deployment > Web app.');
 }
@@ -469,19 +473,10 @@ function policyFor(designation) {
            maxDay: hit[12], maxMonth: hit[13] };
 }
 
-/** ASM / RSM of an employee: Master sheet first, otherwise the latest row in the expense sheet */
+/** ASM / RSM of an employee, from the Master sheet */
 function teamOf(code, master) {
-  var m = (master || masterMap())[str(code).toLowerCase()];
-  if (m && (m.asmName || m.rsmName)) return { asmCode: m.asmCode, asmName: m.asmName, rsmCode: m.rsmCode, rsmName: m.rsmName };
-  var ex = expenseSheet(), last = lastDataRow(ex);
-  if (last >= 2) {
-    var v = ex.getRange(2, 1, last - 1, 45).getValues();
-    for (var i = v.length - 1; i >= 0; i--) {
-      if (str(v[i][1]).toLowerCase() === str(code).toLowerCase() && (str(v[i][39]) || str(v[i][43])))
-        return { asmCode: str(v[i][40]), asmName: str(v[i][39]), rsmCode: str(v[i][44]), rsmName: str(v[i][43]) };
-    }
-  }
-  return { asmCode: '', asmName: '', rsmCode: '', rsmName: '' };
+  var m = (master || masterMap())[str(code).toLowerCase()] || {};
+  return { asmCode: m.asmCode || '', asmName: m.asmName || '', rsmCode: m.rsmCode || '', rsmName: m.rsmName || '' };
 }
 
 /** full = also policy and ASM / RSM (only needed for the person's own expense form) */
@@ -517,13 +512,6 @@ function linkEmployee(req, s) {
     if (m) {
       if (m.email && m.email !== s.email) return err('The Master sheet has a different email for this Emp Code. Please contact the admin');
       hit = [m.empCode, m.name, m.designation, m.hq];
-    } else {
-      var ex = expenseSheet(), last = lastDataRow(ex);
-      if (last >= 2) {
-        var v = ex.getRange(2, 2, last - 1, 4).getValues();   // B..E
-        for (var i = v.length - 1; i >= 0 && !hit; i--)
-          if (str(v[i][0]).toLowerCase() === code.toLowerCase()) hit = v[i];
-      }
     }
     if (!hit) return err('This Emp Code is not in the Master sheet. Ask the admin to add it');
     var row = [s.email, hit[0], hit[1], hit[2], hit[3], '', mine ? mine.manager : '', mine ? mine.access : '', '', '', new Date()];
@@ -629,42 +617,43 @@ function report(req, s) {
     if (people[v[1]] && inRange(date)) attendance.push({ email: v[1], date: date, status: v[3], startedAt: v[4] ? +v[4] : null });
   });
 
-  var byCode = {};
-  Object.keys(people).forEach(function (e) { if (people[e].empCode) byCode[people[e].empCode.toLowerCase()] = e; });
-  var log = lastDecisions();
-  var expenses = [], ex = expenseSheet(), last = lastDataRow(ex);
-  var exRows = last >= 2 ? ex.getRange(2, 1, last - 1, EXP_SUBMIT_DATE_COL).getValues() : [];
+  var exRows = rowsOf('Expenses'), expenses = [];
   exRows.forEach(function (v) {
-    var email = byCode[str(v[1]).toLowerCase()], date = dayKey(v[5]);
-    if (email && inRange(date)) expenses.push(expenseView(v, email, date, log));
+    var email = normEmail(v[X.email]), date = dayKey(v[X.date]);
+    if (people[email] && inRange(date)) expenses.push(expenseView(v));
   });
   var me = people[s.email], q = approvalQueue(s.email, exRows);
   return { ok: true, email: s.email, profile: me.empCode ? me : null, holidays: holidays(),
            people: Object.keys(people).map(function (k) { return people[k]; }),
            trips: trips, attendance: attendance, expenses: expenses,
-           isApprover: q.isApprover, approvals: q.items,
-           car: me.empCode ? carStatus(s.email, me.empCode, from.slice(0, 7), '', exRows) : null };
+           isApprover: q.isApprover, approvals: q.items, others: q.others,
+           car: me.empCode ? carStatus(s.email, from.slice(0, 7), '', exRows) : null };
 }
 
-function expenseState(v) {
-  var ap = str(v[EXP_APPROVAL_COL - 1]), su = str(v[EXP_SUBMIT_COL - 1]);
-  if (ap === 'Approved' || ap === 'Rejected') return ap;
-  return su === 'Final Submit' ? 'Final Submit' : 'Pending';
-}
+function expenseState(v) { return str(v[X.status]) || 'Submitted'; }
 
-function expenseView(v, email, date, log) {
+function billsOf(v) {
   var bills = [];
   for (var n = 0; n < 4; n++) {
-    var c = 26 + n * 3;
+    var c = X.bill1 + n * 3;
     if (v[c] !== '' || v[c + 1] !== '' || v[c + 2] !== '')
       bills.push({ n: n + 1, amt: v[c], remark: str(v[c + 1]), photo: str(v[c + 2]) });
   }
-  return { email: email, date: date, fromApp: str(v[0]).indexOf('TT-') === 0, workingStatus: str(v[7]),
-           workingWith: str(v[10]), workingWithName: str(v[11]), travelMode: str(v[12]), km: Number(v[15]) || 0, travelFare: Number(v[16]) || 0,
-           da: Number(v[17]) || 0, meetingAllow: Number(v[18]) || 0, nightTravel: Number(v[19]) || 0,
-           publicTransport: Number(v[20]) || 0, billsTotal: Number(v[24]) || 0, grandTotal: Number(v[25]) || 0,
-           bills: bills, state: expenseState(v), entryCode: str(v[0]),
-           decided: log && log[str(v[0])] ? log[str(v[0])] : null };
+  return bills;
+}
+
+function expenseView(v) {
+  var st = expenseState(v);
+  return { email: normEmail(v[X.email]), date: dayKey(v[X.date]), fromApp: true, entryCode: str(v[X.code]),
+           empCode: str(v[X.empCode]), name: str(v[X.name]), designation: str(v[X.desig]), hq: str(v[X.hq]),
+           workingStatus: str(v[X.ws]), from: str(v[X.from]), places: str(v[X.places]), workingWithName: str(v[X.withName]),
+           travelMode: str(v[X.mode]), startOdo: v[X.startOdo], endOdo: v[X.endOdo], km: Number(v[X.km]) || 0,
+           travelFare: Number(v[X.fare]) || 0, da: Number(v[X.da]) || 0, meetingAllow: Number(v[X.meet]) || 0,
+           nightTravel: Number(v[X.night]) || 0, publicTransport: Number(v[X.pt]) || 0, billsTotal: Number(v[X.billsTotal]) || 0,
+           grandTotal: Number(v[X.total]) || 0, bills: billsOf(v), startOdoPhoto: str(v[X.startOdoPhoto]),
+           endOdoPhoto: str(v[X.endOdoPhoto]), state: st, approver: str(v[X.approver]), submitted: dayKey(v[X.submitted]),
+           decided: st === 'Approved' || st === 'Rejected'
+             ? { action: st, by: str(v[X.decidedBy]), at: dayKey(v[X.decidedAt]), remark: str(v[X.remark]) } : null };
 }
 
 // ---------------------------------------------------------------- day expense
@@ -714,58 +703,38 @@ function saveExpense(req, s) {
     if (req.withAsm === true && team.asmName) { withCodes.push(team.asmCode); withNames.push(team.asmName); }
     if (req.withRsm === true && team.rsmName) { withCodes.push(team.rsmCode); withNames.push(team.rsmName); }
 
-    // Find today's row in the expense sheet
-    var ex = expenseSheet(), last = lastDataRow(ex), rowNo = 0, old = null;
+    var sh = sheet('Expenses'), rows = rowsOf('Expenses'), rowNo = 0, old = null;
     var entryCode = 'TT-' + emp.empCode + '-' + date.replace(/-/g, '');
-    var head = last >= 2 ? ex.getRange(2, 1, last - 1, 13).getValues() : [];
+    for (var i = 0; i < rows.length; i++) if (str(rows[i][X.code]) === entryCode) { rowNo = i + 2; old = rows[i]; break; }
+    if (old && expenseState(old) === 'Approved') return err('Already approved, it can no longer be changed');
     if (/^Car/.test(req.travelMode)) {
-      var cs = carStatus(s.email, emp.empCode, date.slice(0, 7), date, head);
+      var cs = carStatus(s.email, month(date), date, rows);
       if (cs.left <= 0) return err('Not eligible for car on this date. ' +
         (cs.pending ? 'Your car request is waiting for approval.' : 'Send a car request for approval first.'));
-    }
-    if (last >= 2) {
-      for (var i = 0; i < head.length; i++) {
-        if (str(head[i][0]) === entryCode) rowNo = i + 2;
-        else if (str(head[i][1]).toLowerCase() === emp.empCode.toLowerCase() && dayKey(head[i][5]) === date)
-          return err('An expense for this date is already filled in the old expense form');
-      }
-    }
-    if (rowNo) {
-      old = ex.getRange(rowNo, 1, 1, EXP_SUBMIT_DATE_COL).getValues()[0];
-      var state = expenseState(old);
-      if (state === 'Approved') return err('Already approved, it can no longer be changed');
     }
 
     var c = calcExpense({ km: km, travelMode: req.travelMode, workingStatus: req.workingStatus, meeting: req.meeting === true,
       night: req.night === true, hotelByDesk: req.hotelByDesk === true, publicTransport: req.publicTransport, bills: bills }, pol);
+    var ap = approverFor(emp.empCode, master), now = new Date();
 
-    var row = [entryCode, emp.empCode, prof.name, prof.designation, prof.hq, fromDayKey(date), WORKING_TEXT, req.workingStatus,
-      safe(places.slice(0, 5).join(', ')), safe(from), safe(withCodes.join(', ')), safe(withNames.join(', ')), req.travelMode,
+    var row = [entryCode, s.email, emp.empCode, prof.name, prof.designation, prof.hq, fromDayKey(date), req.workingStatus,
+      safe(from), safe(places.slice(0, 5).join(', ')), req.travelMode,
       meter ? trips[0][20] : '', meter ? lastTrip[21] : '', km,
-      c.travelFare || '', c.da, c.meetingAllow || '', c.nightTravel || '', c.publicTransport || '',
-      meter ? trips[0][23] : '', meter ? lastTrip[24] : '', '', c.billsTotal || '', c.grandTotal];
+      c.travelFare, c.da, c.meetingAllow, c.nightTravel, c.publicTransport, c.billsTotal, c.grandTotal, safe(withNames.join(', '))];
     for (var n = 0; n < 4; n++) {
       var b = bills[n];
       if (!b) { row.push('', '', ''); continue; }
       var photo = '';
       if (b.photo) photo = savePhoto(b.photo, entryCode + '-bill' + (n + 1));
-      else if (old && b.keep >= 1 && b.keep <= 4) photo = old[28 + (b.keep - 1) * 3];
-      row.push(r2(b.amt) || '', safe(b.remark), photo);
+      else if (old && b.keep >= 1 && b.keep <= 4) photo = old[X.bill1 + (b.keep - 1) * 3 + 2];
+      row.push(r2(b.amt), safe(b.remark), photo);
     }
-    if (!rowNo) {
-      rowNo = last + 1;
-      if (rowNo > ex.getMaxRows()) ex.insertRowsAfter(ex.getMaxRows(), 1);
-    }
-    ex.getRange(rowNo, 1, 1, EXP_COLS).setValues([row]);
-    ex.getRange(rowNo, 6).setNumberFormat('dd-MM-yyyy');
-    // ASM / RSM, so the row shows up for them in the old approval page
-    if (team.asmName || team.asmCode) ex.getRange(rowNo, EXP_ASM_COLS, 1, 2).setValues([[team.asmName, team.asmCode]]);
-    if (team.rsmName || team.rsmCode) ex.getRange(rowNo, EXP_RSM_COLS, 1, 2).setValues([[team.rsmName, team.rsmCode]]);
-    // Saved = sent for approval (same "Final Submit" the old approval page uses). A changed or corrected entry goes back to waiting.
-    ex.getRange(rowNo, EXP_APPROVAL_COL).setValue('');
-    ex.getRange(rowNo, EXP_SUBMIT_COL, 1, 2).setValues([['Final Submit', new Date()]]);
-    ex.getRange(rowNo, EXP_SUBMIT_DATE_COL).setNumberFormat('dd-MM-yyyy');
-    var ap = approverFor(emp.empCode, master);
+    row.push(meter ? trips[0][23] : '', meter ? lastTrip[24] : '',
+      'Submitted', now, ap.name + (ap.role ? ' (' + ap.role + ')' : ''), '', '', '');
+    if (!rowNo) rowNo = sh.getLastRow() + 1;
+    sh.getRange(rowNo, 1, 1, row.length).setValues([row]);
+    sh.getRange(rowNo, X.date + 1).setNumberFormat('dd-MM-yyyy');
+    sh.getRange(rowNo, X.submitted + 1).setNumberFormat('dd-MM-yyyy hh:mm');
     logAction(entryCode, s.email, date, old ? 'Resubmitted' : 'Submitted', s.email, prof.name, 'To ' + ap.name);
 
     // Remember for next time, so there is less to fill
@@ -775,7 +744,8 @@ function saveExpense(req, s) {
       es.getRange(emp.row, 9, 1, 2).setValues([[num(req.hqLat), num(req.hqLng)]]);
     dropCache('Employees');
 
-    return { ok: true, expense: expenseView(ex.getRange(rowNo, 1, 1, EXP_SUBMIT_DATE_COL).getValues()[0], s.email, date, {}) };
+    return { ok: true, expense: expenseView(sh.getRange(rowNo, 1, 1, row.length).getValues()[0]),
+             car: carStatus(s.email, month(date), '', rowsOf('Expenses')) };
   } finally {
     lock.releaseLock();
   }
@@ -842,42 +812,43 @@ function isAdmin(email) {
   return !!(e && e.access === 'ALL');
 }
 
-/** Expenses and car requests waiting for this person */
+/** Team of an approver: employees whose ASM, DRSM or RSM in the Master is this Emp Code */
+function inTeam(code, myCode, master) {
+  var m = master[str(code).toLowerCase()];
+  return !!(m && myCode && [m.asmCode, m.drsmCode, m.rsmCode].some(function (c) { return str(c).toLowerCase() === myCode; }));
+}
+
+/**
+ * items  = expenses and car requests waiting for this person's decision
+ * others = waiting with someone else in this person's team (RSM / DRSM can see them, not decide)
+ */
 function approvalQueue(email, exRows) {
   var me = employee(email), master = masterMap(), admin = isAdmin(email);
   var myCode = me && me.empCode ? me.empCode.toLowerCase() : '';
-  var isApprover = admin || (!!myCode && Object.keys(master).some(function (k) {
-    var m = master[k];
-    return [m.asmCode, m.drsmCode, m.rsmCode].some(function (c) { return str(c).toLowerCase() === myCode; });
-  }));
-  if (!isApprover) return { isApprover: false, items: [] };
-  var memo = {}, mine = function (code) {
+  var isApprover = admin || (!!myCode && Object.keys(master).some(function (k) { return inTeam(k, myCode, master); }));
+  if (!isApprover) return { isApprover: false, items: [], others: [] };
+  var memo = {}, decider = function (code) {
     var k = str(code).toLowerCase();
     if (!(k in memo)) memo[k] = approverFor(k, master);
-    return admin || (!!myCode && memo[k].code.toLowerCase() === myCode);
+    return memo[k];
   };
-  var items = [];
+  var items = [], others = [];
   exRows.forEach(function (v) {
-    if (items.length >= 300 || !str(v[0]) || expenseState(v) !== 'Final Submit' || !mine(v[1])) return;
-    var bills = [];
-    for (var n = 0; n < 4; n++) {
-      var c = 26 + n * 3;
-      if (v[c] !== '' || v[c + 2] !== '') bills.push({ n: n + 1, amt: v[c], remark: str(v[c + 1]), photo: str(v[c + 2]) });
-    }
-    items.push({ kind: 'expense', id: str(v[0]), empCode: str(v[1]), name: str(v[2]), designation: str(v[3]), hq: str(v[4]),
-      date: dayKey(v[5]), workingStatus: str(v[7]), places: str(v[8]), from: str(v[9]), workingWithName: str(v[11]),
-      travelMode: str(v[12]), startOdo: v[13], endOdo: v[14], km: Number(v[15]) || 0, travelFare: Number(v[16]) || 0,
-      da: Number(v[17]) || 0, meetingAllow: Number(v[18]) || 0, nightTravel: Number(v[19]) || 0, publicTransport: Number(v[20]) || 0,
-      startOdoPhoto: str(v[21]), endOdoPhoto: str(v[22]), billsTotal: Number(v[24]) || 0, grandTotal: Number(v[25]) || 0,
-      bills: bills, submitted: dayKey(v[46]) });
+    if (!str(v[X.code]) || expenseState(v) !== 'Submitted') return;
+    var ap = decider(v[X.empCode]), x = expenseView(v);
+    x.kind = 'expense'; x.id = x.entryCode;
+    if (admin || (!!myCode && ap.code.toLowerCase() === myCode)) { if (items.length < 300) items.push(x); }
+    else if (inTeam(v[X.empCode], myCode, master) && others.length < 300) others.push(x);
   });
   rowsOf('CarRequests').forEach(function (v) {
-    if (str(v[10]) !== 'Pending' || !(admin || (!!myCode && str(v[8]).toLowerCase() === myCode))) return;
-    items.push({ kind: 'car', id: str(v[0]), empCode: str(v[2]), name: str(v[3]), designation: str(v[4]), month: monthKey(v[5]),
-      rcPhoto: str(v[6]), requested: dayKey(v[7]) });
+    if (str(v[10]) !== 'Pending') return;
+    var it = { kind: 'car', id: str(v[0]), empCode: str(v[2]), name: str(v[3]), designation: str(v[4]), month: monthKey(v[5]),
+               rcPhoto: str(v[6]), requested: dayKey(v[7]), approver: str(v[9]) };
+    if (admin || (!!myCode && decider(v[2]).code.toLowerCase() === myCode)) items.push(it);
+    else if (inTeam(v[2], myCode, master)) others.push(it);
   });
-  items.sort(function (a, b) { return (a.date || a.month) < (b.date || b.month) ? -1 : 1; });
-  return { isApprover: true, items: items };
+  var order = function (a, b) { return (a.date || a.month) < (b.date || b.month) ? -1 : 1; };
+  return { isApprover: true, items: items.sort(order), others: others.sort(order) };
 }
 
 /** req = {items: [{kind: 'expense'|'car', id}], decision: 'Approved'|'Rejected', remark} */
@@ -896,23 +867,24 @@ function decide(req, s) {
     var myName = (master[myCode] && master[myCode].name) || (me && me.name) || s.email;
     var allowed = function (code) { return admin || (!!myCode && approverFor(code, master).code.toLowerCase() === myCode); };
     var done = 0, now = new Date();
-    var ex = expenseSheet(), last = lastDataRow(ex);
-    var rows = last >= 2 ? ex.getRange(2, 1, last - 1, EXP_SUBMIT_DATE_COL).getValues() : [];
+    var ex = sheet('Expenses'), rows = rowsOf('Expenses');
     var cr = sheet('CarRequests'), cars = rowsOf('CarRequests');
     items.forEach(function (it) {
       if (it.kind === 'expense') {
         for (var i = 0; i < rows.length; i++) {
-          if (str(rows[i][0]) !== str(it.id)) continue;
-          if (expenseState(rows[i]) !== 'Final Submit' || !allowed(rows[i][1])) break;
-          ex.getRange(i + 2, EXP_APPROVAL_COL).setValue(action);
-          logAction(str(it.id), '', dayKey(rows[i][5]), action, s.email, myName, remark);
+          if (str(rows[i][X.code]) !== str(it.id)) continue;
+          if (expenseState(rows[i]) !== 'Submitted' || !allowed(rows[i][X.empCode])) break;
+          ex.getRange(i + 2, X.status + 1).setValue(action);
+          ex.getRange(i + 2, X.decidedBy + 1, 1, 3).setValues([[myName, now, safe(remark)]]);
+          logAction(str(it.id), normEmail(rows[i][X.email]), dayKey(rows[i][X.date]), action, s.email, myName, remark);
           done++; break;
         }
       } else if (it.kind === 'car') {
         for (var j = 0; j < cars.length; j++) {
           if (str(cars[j][0]) !== str(it.id)) continue;
-          if (str(cars[j][10]) !== 'Pending' || !(admin || (!!myCode && str(cars[j][8]).toLowerCase() === myCode))) break;
-          cr.getRange(j + 2, 11, 1, 4).setValues([[action, myName, now, remark]]);
+          if (str(cars[j][10]) !== 'Pending' || !allowed(cars[j][2])) break;
+          cr.getRange(j + 2, 11, 1, 4).setValues([[action, myName, now, safe(remark)]]);
+          logAction(str(it.id), normEmail(cars[j][1]), '', 'Car ' + action, s.email, myName, remark);
           done++; break;
         }
       }
@@ -922,17 +894,6 @@ function decide(req, s) {
   } finally {
     lock.releaseLock();
   }
-}
-
-/** Last approve / reject of every expense, for showing the reason to the employee */
-function lastDecisions() {
-  var out = {};
-  rowsOf('ApprovalLog').forEach(function (v) {
-    var a = str(v[3]);
-    if (a === 'Approved' || a === 'Rejected') out[str(v[0])] = { action: a, by: str(v[5]), at: dayKey(v[6]), remark: str(v[7]) };
-    else if (a === 'Resubmitted') delete out[str(v[0])];
-  });
-  return out;
 }
 
 function logAction(entryCode, email, date, action, byEmail, byName, remark) {
@@ -947,20 +908,21 @@ function monthKey(v) {
   return m ? m[1] + '-' + m[2] : '';
 }
 
-/** Car days allowed / used in a month. rows = expense rows (at least A..M); excludeDate = the day being saved */
-function carStatus(email, empCode, month, excludeDate, rows) {
-  var reqs = rowsOf('CarRequests').filter(function (v) { return normEmail(v[1]) === email && monthKey(v[5]) === month; });
+function month(dateKey) { return str(dateKey).slice(0, 7); }
+
+/** Car days allowed / used in a month. rows = Expenses rows; excludeDate = the day being saved */
+function carStatus(email, mon, excludeDate, rows) {
+  var reqs = rowsOf('CarRequests').filter(function (v) { return normEmail(v[1]) === email && monthKey(v[5]) === mon; });
   var approved = reqs.filter(function (v) { return str(v[10]) === 'Approved'; }).length;
   var pendingRow = reqs.filter(function (v) { return str(v[10]) === 'Pending'; })[0];
   var lastRejected = reqs.filter(function (v) { return str(v[10]) === 'Rejected'; }).pop();
   var days = {};
   rows.forEach(function (v) {
-    var d = dayKey(v[5]);
-    if (str(v[1]).toLowerCase() === str(empCode).toLowerCase() && d.slice(0, 7) === month && d !== excludeDate && /^Car/.test(str(v[12])))
-      days[d] = 1;
+    var d = dayKey(v[X.date]);
+    if (normEmail(v[X.email]) === email && month(d) === mon && d !== excludeDate && /^Car/.test(str(v[X.mode]))) days[d] = 1;
   });
   var used = Object.keys(days).length, allowed = approved * CAR_DAYS_PER_APPROVAL, emp = employee(email);
-  return { month: month, allowed: allowed, used: used, left: allowed - used, perApproval: CAR_DAYS_PER_APPROVAL,
+  return { month: mon, allowed: allowed, used: used, left: allowed - used, perApproval: CAR_DAYS_PER_APPROVAL,
            pending: !!pendingRow, pendingWith: pendingRow ? str(pendingRow[9]) : '',
            rejected: lastRejected && !pendingRow && allowed - used <= 0 ? str(lastRejected[13]) : '',
            hasRC: !!(emp && emp.rcPhoto) };
@@ -979,9 +941,8 @@ function carRequest(req, s) {
     var emp = employee(s.email);
     if (!emp || !emp.empCode) return err('Enter your Emp Code first');
     var master = masterMap(), prof = publicProfile(emp, false, master);
-    var ex = expenseSheet(), last = lastDataRow(ex);
-    var rows = last >= 2 ? ex.getRange(2, 1, last - 1, 13).getValues() : [];
-    var cs = carStatus(s.email, emp.empCode, month, '', rows);
+    var rows = rowsOf('Expenses');
+    var cs = carStatus(s.email, month, '', rows);
     if (cs.pending) return err('A car request is already waiting for approval');
     if (cs.left > 0) return err('You still have ' + cs.left + ' car days this month');
     var rc = emp.rcPhoto;
@@ -994,7 +955,7 @@ function carRequest(req, s) {
     var ap = approverFor(emp.empCode, master);
     sheet('CarRequests').appendRow(['CAR-' + Utilities.getUuid().slice(0, 8), s.email, emp.empCode, prof.name, prof.designation,
       "'" + month, rc, now, ap.code, ap.name, 'Pending', '', '', '']);
-    return { ok: true, car: carStatus(s.email, emp.empCode, month, '', rows) };
+    return { ok: true, car: carStatus(s.email, month, '', rows) };
   } finally {
     lock.releaseLock();
   }
@@ -1012,17 +973,6 @@ function cachedRows(name) {
 function dropCache(name) { CacheService.getScriptCache().remove('rows_' + name); }
 
 // ---------------------------------------------------------------- helpers
-
-function expenseSheet() { return SpreadsheetApp.openById(EXPENSE_SHEET_ID).getSheetByName(EXPENSE_SHEET_NAME); }
-
-/** Last row that has an Entry Code (formulas further right may reach lower down). */
-function lastDataRow(sh) {
-  var n = sh.getLastRow();
-  if (n < 1) return 1;
-  var v = sh.getRange(1, 1, n, 1).getValues();
-  while (n > 1 && str(v[n - 1][0]) === '') n--;
-  return n;
-}
 
 function rowsOf(name) {
   var sh = sheet(name);

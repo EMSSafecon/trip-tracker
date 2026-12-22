@@ -122,11 +122,11 @@ class ReportActivity : AppCompatActivity() {
             JSONObject().put("ok", true)
         }
         "close" -> { runOnUiThread { finish() }; JSONObject().put("ok", true) }
-        "report", "saveExpense", "linkEmployee" -> {
+        "report", "saveExpense", "linkEmployee", "carRequest", "decide" -> {
             val token = Session.token(this) ?: throw Api.ApiException("Please log in again")
             Sync.uploadAll(applicationContext)     // the sheet must have the latest trips first
             val r = Api.call(req.put("action", action).put("token", token))
-            if (action != "saveExpense") Config.save(this, r)
+            if (action == "report" || action == "linkEmployee") Config.save(this, r)
             r
         }
         else -> throw Api.ApiException("Unknown action")
