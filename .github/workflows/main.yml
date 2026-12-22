@@ -47,6 +47,29 @@ jobs:
           echo "Android SDK: $ANDROID_HOME"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
 
+      - name: Firebase config for push notifications (optional)
+        env:
+          GS: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GS" ]; then
+            echo "::warning::Push notifications: OFF. No GOOGLE_SERVICES_JSON secret (Settings > Secrets and variables > Actions > Repository secrets)."
+            exit 0
+          fi
+          printf '%s' "$GS" > app/google-services.json
+          python3 - <<'PY'
+          import json, sys
+          try:
+              d = json.load(open('app/google-services.json'))
+          except Exception as e:
+              print('::error::GOOGLE_SERVICES_JSON is not the google-services.json text (' + str(e) + '). Open the file, copy ALL of it from { to } and paste it again as the secret value.')
+              sys.exit(1)
+          names = [c.get('client_info', {}).get('android_client_info', {}).get('package_name') for c in d.get('client', [])]
+          if 'com.triptracker.app' not in names:
+              print('::error::google-services.json is for package ' + str(names) + ', but the app is com.triptracker.app. In Firebase add an Android app with package name com.triptracker.app, download its google-services.json and update the secret.')
+              sys.exit(1)
+          print('Push notifications: ON (Firebase project ' + d.get('project_info', {}).get('project_id', '?') + ')')
+          PY
+
       - name: Decode keystore
         env:
           KS: ${{ secrets.KEYSTORE_BASE64 }}
