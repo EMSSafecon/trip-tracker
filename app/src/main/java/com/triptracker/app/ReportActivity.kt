@@ -122,10 +122,20 @@ class ReportActivity : AppCompatActivity() {
             JSONObject().put("ok", true)
         }
         "close" -> { runOnUiThread { finish() }; JSONObject().put("ok", true) }
+        "teamReport", "exportSheet", "documents", "photo" -> {
+            val token = Session.token(this) ?: throw Api.ApiException("Please log in again")
+            Api.call(req.put("action", action).put("token", token))
+        }
         "report", "saveExpense", "linkEmployee", "carRequest", "decide", "setStatus" -> {
             val token = Session.token(this) ?: throw Api.ApiException("Please log in again")
             Sync.uploadAll(applicationContext)     // the sheet must have the latest trips first
-            val r = Api.call(req.put("action", action).put("token", token))
+            val r = try {
+                Api.call(req.put("action", action).put("token", token))
+            } catch (e: Api.ApiException) {
+                // The day's trips went to the sheet of an older version: send them again once, then retry (the server skips copies)
+                if (action == "saveExpense" && Regex("Nothing is recorded|No trip has been uploaded").containsMatchIn(e.message ?: "") &&
+                    Sync.resend(applicationContext, setOf(req.optString("date"))) > 0) Api.call(req) else throw e
+            }
             if (action == "report" || action == "linkEmployee") Config.save(this, r)
             // Status changed in the report for a day: keep the phone in step (already on the server)
             if (action == "setStatus" && r.optBoolean("ok")) Attendance.setDayStatus(this, req.getString("dayStatus"), req.getString("date"), synced = true)

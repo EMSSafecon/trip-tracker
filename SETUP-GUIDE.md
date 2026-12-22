@@ -10,20 +10,27 @@ The admin does this once. Do it in this order: Google Sheet first, then GitHub.
 3. Create a file with **+ > HTML**, name it **Report**, and paste all of `google-apps-script/Report.html`.
    If the Report file already exists, replace its code.
 4. At the top, choose the function **setup**, click **Run** and **Allow** the permissions
-   (Drive permission is for bill and RC photos).
+   (Drive is for bill and RC photos, Sheets for the Google Sheet export). Run it again after every update:
+   new features can need a new permission, and without it saving stops working.
 5. **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same.
    Do not choose "New deployment", it changes the URL.
 
 ## How the data is kept (small and simple)
-**One row per employee per day** in the **Days** sheet. That one row holds everything about the day:
-day status, attendance, trips (count, first start, last end, km, places, route link), the expense,
-and the approval (status, approver, who decided, when, reason). A second trip, a change, a resubmit or an
-approval updates the same row; nothing is added. 100 employees for a whole year is about 30,000 rows.
+**One row per employee per day** in the **Days** sheet, with only the columns that matter:
 
-- The last column ("Details") holds the app's trip and bill details. Do not edit it.
+`Date · Emp Code · Emp Name · Designation · HQ · Day Status · Working Status · Travel Mode · KM · Rate (per km) ·
+Travel Fare · DA · Meeting Allowance · Night Travel · Bills · Grand Total · Working With · Expense Status · Approver ·
+Remark · Email · Details`
+
+- KM shows the trip km as soon as the trips arrive; after submitting it is the km of the expense.
+- Travel Fare includes the bus / train / auto fare when the travel mode is Public Transport.
+- Bills = total of the bills. Each bill's amount, remark and photo, the places, route map, start time, and who
+  approved and when are kept in the last column **Details** (do not edit it). They show in the report and in the export.
+- A second trip, a change, a resubmit or an approval updates the same row; nothing is added.
+- **First run after this update:** the old 36-column Days sheet is converted by itself. A copy of the old one is kept
+  (hidden) as **Days (old layout backup)**. Check the new Days sheet, then you can delete the backup.
 - The old sheets **Trips, Stops, Attendance, Expenses, ApprovalLog** (from earlier versions) are no longer used.
-  They can be deleted after setup.
-- The report reads only the rows of the month it shows, so it stays fast as the sheet grows.
+  The app sends its trips of the last 60 days again once, so days that went to those old sheets also appear in Days.
 
 ## Day Status
 Every working day the employee chooses a status. The list is in the **Day Status** sheet and can be changed there:
@@ -85,12 +92,40 @@ The approver's decision (**Approved** / **Rejected**), name, time and reason go 
 2. When Actions shows a green tick, every phone shows "Update available".
 3. Check on one phone first, then let everyone update.
 
-## 4. Report for managers
-Open the web app URL in a browser and log in with the same email + PIN as in the app.
-- Write `ALL` in someone's `Report Access` in the **Employees** sheet: they see everyone's report.
-- Or write a `Manager Email` in an employee's row: that manager sees that employee.
+## 4. Admin / ASM / RSM on a computer (Team expenses)
+Open the **web app URL** (the same URL as the SHEET_API_URL secret) in Chrome on the computer and log in
+with email + PIN. **First time on a computer, or forgot the PIN?** Tap *First time here, or forgot PIN?*:
+a code comes by email, then set a 4-digit PIN. Bookmark the page; it works like software.
+
+Who sees whom:
+- `ALL` in **Report Access** (Employees sheet) = admin / HR: sees every employee.
+- ASM, DRSM, RSM see the employees that have their Emp Code in the Master sheet. A `Manager Email` also works.
 - Everyone else sees only their own report.
-- A manager must first create an email + PIN in the app.
+
+The admin screen works like software: a menu on the left on a computer, tabs at the top on a phone.
+Admin (Report Access ALL) sees **Expenses, Approvals, Bills & RC** (no "My calendar", since the admin does not travel).
+ASM / RSM also see their own calendar.
+
+**📊 Expenses**
+- Month totals: employees, claimed, approved, waiting, km, days not filled.
+- One row per employee: days, leave, km, travel fare, DA, meeting, night, bills, total, approved, waiting, not filled.
+- Search, filter by designation, HQ, or show only "Waiting for approval" / "Days not filled" / "No expense yet".
+- Click a column title to sort (e.g. highest total first). 50 employees at a time, "Show more" for the rest.
+  The header and the total row stay in place while scrolling.
+- Click a name: every day with day status, HQ / EX-HQ / OS, travel mode, km, **rate per km**, each amount, total,
+  approval status, places and route map. **View** opens each bill photo; **View RC** opens the vehicle RC.
+- **📊 Export to Google Sheet** makes a Google Sheet in Drive folder **Trip Tracker Reports** (tabs *Summary* and
+  *Daily details*); **Download as Excel** gives an .xlsx. Exporting again updates the same sheet.
+
+**🧾 Bills & RC**
+- Every bill of the month as a picture card (amount, remark, employee, date, approval status), filter by
+  waiting / approved / rejected / without photo, and search.
+- Every vehicle RC on file, and the car requests of the month with their status.
+- Click any picture to open it large; ‹ › moves to the next one, Esc closes.
+- The pictures open here even though the Drive files stay private: the server shows them only to people who may
+  see that employee (admin, or that employee's ASM / DRSM / RSM).
+
+On a phone the lists become cards that are easy to tap.
 
 Bill and RC photos go to the Drive folder **Trip Tracker Bills** and stay private.
 Share that folder with whoever approves expenses.

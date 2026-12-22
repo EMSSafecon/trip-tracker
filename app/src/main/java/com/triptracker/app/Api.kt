@@ -144,6 +144,7 @@ object Sync {
             var error: String? = null
             try {
                 uploaded = uploadAll(ctx)
+                try { resendOnce(ctx) } catch (e: Exception) {}
             } catch (e: Api.ApiException) {
                 error = e.message
                 if (e.authFailed) Session.clear(ctx)
@@ -154,6 +155,40 @@ object Sync {
             }
             onDone?.invoke(uploaded, error)
         }.start()
+    }
+
+    /**
+     * Sends again trips the phone already marked as uploaded (the server skips the ones it has).
+     * Needed when a trip went to the sheet of an older version. days = only these dates (yyyy-MM-dd); null = last 60 days.
+     * Blocking: run it on a background thread.
+     */
+    fun resend(c: Context, days: Set<String>?): Int {
+        if (!Api.configured) return 0
+        val email = Session.email(c) ?: return 0
+        val token = Session.token(c) ?: return 0
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val since = System.currentTimeMillis() - 60L * 86400_000L
+        val arr = TripStore.loadArray(c)
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (!o.optBoolean("synced", false)) continue
+            val owner = o.optString("email", "")
+            if (owner.isNotEmpty() && owner != email) continue
+            val start = o.getLong("start")
+            if (if (days == null) start < since else fmt.format(java.util.Date(start)) !in days) continue
+            Api.uploadTrip(token, toUpload(o, withPhotos = false))
+            n++
+        }
+        return n
+    }
+
+    /** Once per phone: trips of the last 60 days go to the new Days sheet too */
+    fun resendOnce(c: Context) {
+        val p = c.getSharedPreferences("sync", Context.MODE_PRIVATE)
+        if (p.getBoolean("resent_days_v2", false) || !Session.isLoggedIn(c)) return
+        resend(c, null)
+        p.edit().putBoolean("resent_days_v2", true).apply()
     }
 
     /** Uploads trips, then attendance. Blocking: run it on a background thread. */
