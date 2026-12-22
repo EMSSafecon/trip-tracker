@@ -62,6 +62,21 @@ On each phone: **Settings > Apps > Trip Tracker** and set:
 
 If notifications are off, the app shows a yellow bar at the top: tap it to turn them on.
 
+## Not arriving? Find the exact reason
+
+**1. On the phone (anyone):** tap the account icon ▸ **Test notification**. A box shows a check for every step:
+
+| Line | What to do if it shows ✗ |
+|---|---|
+| App was built without Firebase | Part B: add GOOGLE_SERVICES_JSON on GitHub, build again, install the new app |
+| Notifications are OFF for this app | Phone Settings ▸ Apps ▸ Trip Tracker ▸ Notifications ▸ On |
+| Server: FCM_SERVICE_ACCOUNT is missing | Part C, then Deploy ▸ Manage deployments ▸ Edit ▸ **New version** |
+| Firebase rejected the key | Paste the whole key file again in Part C (from `{` to `}`) |
+| Your approver has not opened the app with this Emp Code | The ASM must log in to the app once and enter **their own Emp Code** (the same code as in the ASM Code column of the Master). Or put the ASM's email in Master column I (Email) on the ASM's own row |
+| Your approver's phone has no notification token | The ASM must install the **new** app and open it once (then tap Test notification on their phone) |
+
+**2. In Apps Script (admin):** open the script, choose **checkNotifications** in the function list at the top, press **Run**, then look at the **Execution log**. It lists every ASM / DRSM / RSM with ✓ or ✗ and the reason, and the last 30 notifications with what happened to each (sent, or why not).
+
 ## Good to know
 - If a person uses two phones, both get the notification. Logging out stops notifications on that phone.
 - The home screen button shows the number waiting, for example "📊 Approvals • 3".

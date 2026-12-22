@@ -217,22 +217,31 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** Asks the server to send a push to this phone: shows whether everything is set up */
+    /** Asks the server to send a push to this phone, and shows a full check: server, this phone, the approver */
     private fun testNotification() {
         if (!Push.ready(this)) {
-            toast("Push is not in this app build yet (GOOGLE_SERVICES_JSON secret missing on GitHub)")
+            report("✗ This app was built without Firebase.\nAdd the GOOGLE_SERVICES_JSON secret on GitHub, build again and install the new app (Part B of NOTIFICATIONS-SETUP.md).")
             return
         }
-        Push.register(this)
         val token = Session.token(this) ?: return
-        toast("Sending a test notification…")
-        Thread {
-            val msg = try {
-                val r = Api.call(JSONObject().put("action", "pushTest").put("token", token))
-                if (r.optBoolean("ok")) "Sent. It should arrive in a few seconds." else r.optString("error")
-            } catch (e: Exception) { e.message ?: "No internet" }
-            runOnUiThread { toast(msg) }
-        }.start()
+        val on = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+        toast("Checking notifications…")
+        Push.token { push ->
+            Thread {
+                val msg = if (push == null) "✗ This phone could not get a Firebase token. Check internet and Google Play services, then retry." else try {
+                    val r = Api.call(JSONObject().put("action", "pushTest").put("token", token).put("push", push))
+                    if (r.optBoolean("ok")) r.optString("report") else "✗ " + r.optString("error")
+                } catch (e: Exception) { "✗ " + (e.message ?: "No internet") }
+                val all = (if (on) "✓ App has notification permission\n" else "✗ Notifications are OFF for this app: allow them in phone Settings ▸ Apps ▸ Trip Tracker ▸ Notifications\n") + msg
+                runOnUiThread { report(all) }
+            }.start()
+        }
+    }
+
+    private fun report(text: String) {
+        if (isFinishing) return
+        AlertDialog.Builder(this).setTitle("Notification check").setMessage(text).setPositiveButton("OK", null).show()
     }
 
     /** Upload finished trips to the Google Sheet (in the background). */

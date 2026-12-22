@@ -31,8 +31,17 @@ object Push {
         } catch (e: Throwable) {}
     }
 
+    /** This phone's token, given to [done] on the main thread (null if Firebase could not give one) */
+    fun token(done: (String?) -> Unit) {
+        try {
+            FirebaseMessaging.getInstance().token
+                .addOnSuccessListener { t -> done(t) }
+                .addOnFailureListener { done(null) }
+        } catch (e: Throwable) { done(null) }
+    }
+
     fun send(c: Context, push: String, force: Boolean) {
-        val who = Session.email(c) ?: return
+        val who = Session.token(c) ?: return   // per login: a new login is a new session row on the server
         val p = prefs(c)
         val same = p.getString("sent", "") == "$who|$push"
         if (!force && same && System.currentTimeMillis() - p.getLong("at", 0L) < 86400_000L) return

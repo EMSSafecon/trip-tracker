@@ -832,7 +832,7 @@ function saveExpense(req, s) {
       es.getRange(emp.row, 9, 1, 2).setValues([[num(req.hqLat), num(req.hqLng)]]);
     dropCache('Employees');
 
-    pushes.push({ to: approverEmails(emp.empCode, master), title: 'Expense for approval',
+    pushes.push({ to: approverEmails(emp.empCode, master), who: approverLabel(emp.empCode, master), title: 'Expense for approval',
       body: prof.name + ' • ' + niceDay(date) + ' • ₹' + c.grandTotal + ' (' + ws + ')', open: 'appr' });
     return { ok: true, expense: expenseView(v), car: carStatus(s.email, month(date), '', monthRows(s.email, month(date))) };
   } finally {
@@ -975,7 +975,7 @@ function decide(req, s) {
     lock.releaseLock();
     sendPushes(Object.keys(told).map(function (email) {
       var list = told[email];
-      return { to: [email], open: 'cal', title: (list.length > 1 ? list.length + ' items ' : '') + action + ' by ' + myName,
+      return { to: [email], who: email, open: 'cal', title: (list.length > 1 ? list.length + ' items ' : '') + action + ' by ' + myName,
                body: list.slice(0, 5).join(', ') + (action === 'Rejected' && remark ? ' — ' + remark : '') };
     }));
   }
@@ -1033,7 +1033,7 @@ function carRequest(req, s) {
     if (!rc) return err('Please add a photo of the vehicle RC');
     var ap = approverFor(emp.empCode, master);
     try {
-      sendPushes([{ to: approverEmails(emp.empCode, master), title: 'Car request', open: 'appr',
+      sendPushes([{ to: approverEmails(emp.empCode, master), who: approverLabel(emp.empCode, master), title: 'Car request', open: 'appr',
                     body: prof.name + ' wants to work by car in ' + month + ' (' + CAR_DAYS_PER_APPROVAL + ' days)' }]);
     } catch (e) {}
     sheet('CarRequests').appendRow(['CAR-' + Utilities.getUuid().slice(0, 8), s.email, emp.empCode, prof.name, prof.designation,
@@ -1064,11 +1064,39 @@ function savePushToken(req, s) {
   return { ok: true, enabled: !!pushConfig() };
 }
 
-/** For the "Test notification" button */
+/**
+ * "Test notification" button. Saves this phone's token (sent along, so there is no wait),
+ * sends a test push, and checks whether this person's approver can get notifications too.
+ */
 function pushTest(req, s) {
-  if (!pushConfig()) return err('Push is not set up on the server yet (FCM_SERVICE_ACCOUNT in Script Properties)');
-  var sent = sendPushes([{ to: [s.email], title: 'Trip Tracker', body: 'Notifications are working ✓', open: 'cal' }]);
-  return sent ? { ok: true, sent: sent } : err('This phone has no notification token yet. Open the app again in a minute and retry');
+  if (req.push) {
+    var t = str(req.push);
+    if (/^[\w:\-.]{20,4096}$/.test(t)) sheet('Sessions').getRange(s.row, 6).setValue(t);
+  }
+  var lines = [], cfg = pushConfig();
+  if (!cfg) {
+    lines.push('✗ Server: FCM_SERVICE_ACCOUNT is missing or wrong in Script Properties (Part C of NOTIFICATIONS-SETUP.md).');
+  } else {
+    try { pushAccessToken(cfg); lines.push('✓ Server: Firebase key OK'); }
+    catch (e) { lines.push('✗ Server: Firebase rejected the key — ' + e.message.slice(0, 120)); cfg = null; }
+  }
+  var sent = 0;
+  if (cfg) {
+    sent = sendPushes([{ to: [s.email], who: s.email, title: 'Trip Tracker', body: 'Notifications are working ✓', open: 'cal' }]);
+    lines.push(sent ? '✓ This phone: test sent (' + sent + ')' : '✗ This phone: ' + lastPushProblem());
+  }
+  var emp = employee(s.email);
+  if (emp && emp.empCode) {
+    var master = masterMap(), ap = approverFor(emp.empCode, master);
+    var to = approverEmails(emp.empCode, master), label = approverLabel(emp.empCode, master);
+    if (!to.length) lines.push('✗ Your approver (' + label + ') has not opened the app with this Emp Code yet, so they cannot be notified.');
+    else {
+      var phones = tokensOf(to);
+      lines.push(phones ? '✓ Your approver (' + label + '): app linked, ' + phones + ' phone(s) ready'
+                        : '✗ Your approver (' + label + '): logged in, but their phone has no notification token. They must install the new app and open it once.');
+    }
+  } else lines.push('• Enter your Emp Code in the app to check your approver.');
+  return { ok: true, sent: sent, report: lines.join('\n') };
 }
 
 /** Count for the badge on the home screen */
@@ -1077,12 +1105,35 @@ function inbox(req, s) {
   return { ok: true, waiting: q.items.length };
 }
 
-/** Who gets the approval notification: the approver's logged-in phones; Admin = everyone with Report Access ALL */
+/**
+ * Who gets the approval notification: the approver's logged-in phones; Admin = everyone with Report Access ALL.
+ * The approver is found by Emp Code in Employees (they linked it in the app) or by the Email column of the Master.
+ */
 function approverEmails(empCode, master) {
-  var ap = approverFor(empCode, master), list = employees();
-  return list.filter(function (e) {
-    return ap.code ? e.empCode.toLowerCase() === ap.code.toLowerCase() : e.access === 'ALL';
-  }).map(function (e) { return e.email; });
+  var ap = approverFor(empCode, master), list = employees(), out = [];
+  list.forEach(function (e) {
+    var hit = ap.code ? e.empCode.toLowerCase() === ap.code.toLowerCase() : e.access === 'ALL';
+    if (hit && out.indexOf(e.email) < 0) out.push(e.email);
+  });
+  var m = ap.code && master[ap.code.toLowerCase()];
+  if (m && m.email && out.indexOf(m.email) < 0) out.push(m.email);
+  return out;
+}
+
+function approverLabel(empCode, master) {
+  var ap = approverFor(empCode, master);
+  return ap.code ? (ap.role ? ap.role + ' ' : '') + ap.name + ' (' + ap.code + ')' : 'HR / Admin';
+}
+
+/** How many phone tokens these people have */
+function tokensOf(emails) {
+  var sh = sheet('Sessions'), n = sh.getLastRow(), seen = {}, c = 0;
+  if (n < 2) return 0;
+  sh.getRange(2, 1, n - 1, 6).getValues().forEach(function (r) {
+    var t = str(r[5]);
+    if (t && !seen[t] && emails.indexOf(normEmail(r[1])) >= 0) { seen[t] = 1; c++; }
+  });
+  return c;
 }
 
 function pushConfig() {
@@ -1115,43 +1166,112 @@ function pushAccessToken(cfg) {
   return tok;
 }
 
+/** Last 30 notifications with their result, kept in Script Properties (no extra sheet) */
+function pushLog(entry) {
+  try {
+    var p = PropertiesService.getScriptProperties(), list = JSON.parse(p.getProperty('PUSH_LOG') || '[]');
+    entry.at = Utilities.formatDate(new Date(), TZ, 'd MMM HH:mm');
+    entry.result = str(entry.result).slice(0, 160);
+    list.unshift(entry);
+    list = list.slice(0, 30);
+    while (list.length > 1 && JSON.stringify(list).length > 8000) list.pop();   // a Script Property holds 9 KB
+    p.setProperty('PUSH_LOG', JSON.stringify(list));
+  } catch (e) {}
+}
+function lastPushProblem() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PUSH_LOG') || '[]')[0].result; }
+  catch (e) { return 'unknown'; }
+}
+
 /**
- * items = [{to: [emails], title, body, open}]. Sends to every logged-in phone of those people.
- * Never throws: a notification must not stop the saving. Returns how many were sent.
+ * items = [{to: [emails], who, title, body, open}]. Sends to every logged-in phone of those people.
+ * Never throws: a notification must not stop the saving. Every attempt and its result goes to the push log.
+ * Returns how many were sent.
  */
 function sendPushes(items) {
+  items = items || [];
+  if (!items.length) return 0;
+  var total = 0;
   try {
-    items = (items || []).filter(function (it) { return it.to && it.to.length; });
-    var cfg = items.length ? pushConfig() : null;
-    if (!cfg) return 0;
+    var cfg = pushConfig();
+    if (!cfg) {
+      items.forEach(function (it) { pushLog({ title: it.title, who: it.who || '', result: 'not sent: FCM_SERVICE_ACCOUNT missing in Script Properties' }); });
+      return 0;
+    }
     var sh = sheet('Sessions'), n = sh.getLastRow();
-    if (n < 2) return 0;
-    var rows = sh.getRange(2, 1, n - 1, 6).getValues(), reqs = [], where = [], tok = pushAccessToken(cfg);
-    items.forEach(function (it) {
+    var rows = n < 2 ? [] : sh.getRange(2, 1, n - 1, 6).getValues(), reqs = [], where = [], owner = [], tok = null;
+    items.forEach(function (it, k) {
+      it.count = 0; it.fail = '';
+      if (!it.to || !it.to.length) { it.fail = 'nobody to send to: ' + (it.who || 'approver') + ' has not linked their Emp Code in the app'; return; }
       var seen = {};
       rows.forEach(function (r, i) {
         var t = str(r[5]);
         if (!t || seen[t] || it.to.indexOf(normEmail(r[1])) < 0) return;
         seen[t] = 1;
-        where.push(i + 2);
+        tok = tok || pushAccessToken(cfg);
+        where.push(i + 2); owner.push(k);
         reqs.push({ url: 'https://fcm.googleapis.com/v1/projects/' + cfg.project_id + '/messages:send', method: 'post',
           contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tok },
           payload: JSON.stringify({ message: { token: t, android: { priority: 'HIGH' },
             data: { title: str(it.title).slice(0, 100), body: str(it.body).slice(0, 300), open: it.open || '' } } }) });
       });
+      if (!Object.keys(seen).length) it.fail = 'no phone token for ' + it.to.join(', ') + ' (they must install the new app and open it once)';
     });
-    if (!reqs.length) return 0;
-    var sent = 0;
-    UrlFetchApp.fetchAll(reqs).forEach(function (res, i) {
-      var code = res.getResponseCode();
-      if (code === 200) sent++;
-      else if (code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(res.getContentText())) sh.getRange(where[i], 6).setValue('');
+    if (reqs.length) {
+      UrlFetchApp.fetchAll(reqs).forEach(function (res, i) {
+        var code = res.getResponseCode(), it = items[owner[i]], text = res.getContentText();
+        if (code === 200) { it.count++; total++; return; }
+        if (code === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(text)) sh.getRange(where[i], 6).setValue('');
+        it.fail = 'Firebase said ' + code + ': ' + text.slice(0, 150);
+      });
+    }
+    items.forEach(function (it) {
+      pushLog({ title: it.title, who: it.who || (it.to || []).join(', '), result: it.count ? 'sent to ' + it.count + ' phone(s)' : 'not sent: ' + it.fail });
     });
-    return sent;
   } catch (e) {
     console.log('Push failed: ' + e.message);
-    return 0;
+    pushLog({ title: items.map(function (it) { return it.title; }).join(', '), who: '', result: 'not sent: ' + e.message.slice(0, 200) });
   }
+  return total;
+}
+
+/**
+ * Run this from the Apps Script editor (select checkNotifications ▸ Run, then open the Execution log).
+ * It shows the server key, every approver in the Master and whether they can get notifications,
+ * and the last notifications with what happened to each.
+ */
+function checkNotifications() {
+  var out = [], cfg = pushConfig();
+  if (!cfg) out.push('✗ FCM_SERVICE_ACCOUNT is missing or not valid JSON in Project Settings ▸ Script Properties');
+  else {
+    try { pushAccessToken(cfg); out.push('✓ Firebase key OK (project ' + cfg.project_id + ')'); }
+    catch (e) { out.push('✗ Firebase key rejected: ' + e.message); }
+  }
+  var master = masterMap(), codes = {}, list = employees();
+  Object.keys(master).forEach(function (k) {
+    var m = master[k];
+    [['ASM', m.asmCode, m.asmName], ['DRSM', m.drsmCode, m.drsmName], ['RSM', m.rsmCode, m.rsmName]].forEach(function (x) {
+      if (x[1]) codes[x[1].toLowerCase()] = x[0] + ' ' + (x[2] || '') + ' (' + x[1] + ')';
+    });
+  });
+  out.push('', 'Approvers:');
+  Object.keys(codes).forEach(function (c) {
+    var emails = list.filter(function (e) { return e.empCode.toLowerCase() === c; }).map(function (e) { return e.email; });
+    var m = master[c];
+    if (m && m.email && emails.indexOf(m.email) < 0) emails.push(m.email);
+    var phones = emails.length ? tokensOf(emails) : 0;
+    out.push((phones ? '✓ ' : '✗ ') + codes[c] + ' — ' + (!emails.length ? 'not linked: has not entered this Emp Code in the app (or put the email in Master column I)'
+      : phones ? emails.join(', ') + ', ' + phones + ' phone(s)' : emails.join(', ') + ', no phone token: install the new app and open it once'));
+  });
+  var admins = list.filter(function (e) { return e.access === 'ALL'; }).map(function (e) { return e.email; });
+  out.push('HR / Admin: ' + (admins.length ? admins.join(', ') + ', ' + tokensOf(admins) + ' phone(s)' : '✗ nobody has Report Access ALL'));
+  out.push('', 'Last notifications:');
+  JSON.parse(PropertiesService.getScriptProperties().getProperty('PUSH_LOG') || '[]').forEach(function (l) {
+    out.push(l.at + '  ' + l.title + '  →  ' + (l.who || '') + '  :  ' + l.result);
+  });
+  var text = out.join('\n');
+  console.log(text);
+  return text;
 }
 
 function niceDay(k) { return Utilities.formatDate(fromDayKey(k), TZ, 'd MMM'); }
