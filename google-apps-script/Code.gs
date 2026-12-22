@@ -477,7 +477,7 @@ function statusRule(name) {
 var HQ_LIMIT_KM = 20;   // day km up to this = HQ, more = EX-HQ
 var OS_AWAY_KM = 20;    // day ended farther than this from the HQ location = OS (outstation)
 
-var TA_ON_HQ = false;     // Policy: "No TA allowed for Local working" -> no per-km fare / bus fare on HQ days
+var TA_ON_HQ = true;      // true = travel fare (km x rate) on every working day, also HQ. false = no TA on HQ days
 var KM_SOURCE = 'GPS';   // km come from GPS (road corrected). Meter readings are not used.
 var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) -> shown as a warning
 
@@ -494,8 +494,8 @@ function dayKm(trips) {
     gps += tripGpsKm(t);
     if (has(t.meterKm)) meter += Number(t.meterKm); else allMeter = false;
   });
-  gps = r2(gps);
-  meter = allMeter ? r2(meter) : null;
+  gps = Math.round(gps);                       // km are claimed in whole numbers (rounded off)
+  meter = allMeter ? Math.round(meter) : null;
   var useMeter = KM_SOURCE === 'METER' && meter !== null;
   return { km: useMeter ? meter : gps, gps: gps, meter: meter, source: useMeter ? 'Meter' : 'GPS',
            warn: meter !== null && Math.abs(meter - gps) > Math.max(3, gps * METER_DIFF_PCT / 100) };
@@ -526,7 +526,7 @@ function daFor(pol, ws, hotelByDesk) {
 function calcExpense(i, pol) {
   var ta = i.workingStatus !== 'HQ' || TA_ON_HQ;           // Policy: no TA for local (HQ) working
   var pt = i.travelMode === 'Public Transport';
-  var fare = ta && !pt ? r2(r2(i.km) * farePerKm(pol, i.travelMode)) : 0;
+  var fare = ta && !pt ? r2(Math.round(Number(i.km) || 0) * farePerKm(pol, i.travelMode)) : 0;
   var pub = ta && pt ? r2(i.publicTransport) : 0;
   var da = daFor(pol, i.workingStatus, i.hotelByDesk);
   var meet = i.meeting && pol ? r2(pol.meeting) : 0;
@@ -871,6 +871,36 @@ function saveExpense(req, s) {
     lock.releaseLock();
     sendPushes(pushes);
   }
+}
+
+/**
+ * Run once from the editor after changing the rules (rounded km, travel fare on HQ days, Policy rates):
+ * every expense that is still waiting for approval (or rejected) is worked out again with the current rules.
+ * Approved expenses are never changed. The Execution log shows how many rows changed.
+ */
+function recalculateWaiting() {
+  ensureSheets(true);
+  var sh = sheet('Days'), n = sh.getLastRow(), changed = 0;
+  if (n < 2) return 0;
+  var rows = sh.getRange(2, 1, n - 1, HEADERS.Days.length).getValues();
+  rows.forEach(function (v, i) {
+    var st = str(v[D.exStatus]);
+    if (st !== 'Submitted' && st !== 'Rejected') return;
+    var pol = policyFor(v[D.desig]), det = details(v), mode = str(v[D.mode]), ws = str(v[D.ws]);
+    if (!pol || !ws) return;
+    var x = det.x || {}, km = mode && det.trips.length ? dayKm(det.trips).km : Math.round(Number(v[D.km]) || 0);
+    var c = calcExpense({ km: mode ? km : 0, travelMode: mode, workingStatus: ws, meeting: Number(v[D.meet]) > 0, night: Number(v[D.night]) > 0,
+      hotelByDesk: ws === 'OS' && has(pol.food) && Number(v[D.da]) === Number(pol.food), publicTransport: x.pt || 0, bills: det.bills }, pol);
+    var nv = v.slice();
+    nv[D.km] = mode ? km : v[D.km]; nv[D.rate] = c.travelFare ? farePerKm(pol, mode) : ''; nv[D.fare] = r2(c.travelFare + c.publicTransport);
+    nv[D.da] = c.da; nv[D.total] = c.grandTotal;
+    if ([D.km, D.rate, D.fare, D.da, D.total].some(function (k) { return String(nv[k]) !== String(v[k]); })) {
+      sh.getRange(i + 2, 1, 1, nv.length).setValues([nv]);
+      changed++;
+    }
+  });
+  console.log(changed + ' waiting / rejected expenses worked out again with the current rules');
+  return changed;
 }
 
 var MAX_GAPS = 25;

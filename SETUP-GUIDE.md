@@ -22,7 +22,9 @@ The admin does this once. Do it in this order: Google Sheet first, then GitHub.
 Travel Fare · DA · Meeting Allowance · Night Travel · Bills · Grand Total · Working With · Expense Status · Approver ·
 Remark · Email · Details`
 
-- KM shows the trip km as soon as the trips arrive; after submitting it is the km of the expense.
+- KM is a whole number (rounded off). It shows the trip km as soon as the trips arrive; after submitting it is the km of the expense.
+- Travel Fare = KM × Rate (per km) from the Policy sheet, on every working day (HQ, EX-HQ and OS).
+  To go back to "no TA on HQ days", set `TA_ON_HQ = false` at the top of the CALC block in Code.gs (and Report.html).
 - Travel Fare includes the bus / train / auto fare when the travel mode is Public Transport.
 - Bills = total of the bills. Each bill's amount, remark and photo, the places, route map, start time, and who
   approved and when are kept in the last column **Details** (do not edit it). They show in the report and in the export.
@@ -150,7 +152,7 @@ Share that folder with whoever approves expenses.
 | Item | Rule |
 |---|---|
 | DA | From the Policy sheet, by designation and HQ / EX-HQ / OS |
-| TA (per km / bus fare) | Not paid for HQ (local) working ("No TA allowed for Local working"). Paid for EX-HQ and OS |
+| TA (per km / bus fare) | KM (rounded) × Rate from the Policy sheet, on every working day: HQ, EX-HQ and OS |
 | Meeting / Night travel | Employee only taps "yes", the amount comes from the policy. Night is pre-selected when the trip ran into the night |
 | Hotel booked by Travel Desk | Only ASM group (TDM, ASM, Sr. ASM) on OS days: Food Allowance instead of DA |
 | Km limit | VSO group: 150 km per day, 2400 km per month. Beyond that the report shows ⚠ "approval needed" (km are not cut) |

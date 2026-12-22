@@ -440,7 +440,7 @@ class MainActivity : AppCompatActivity() {
             onTripEnded(auto = TripStore.lastAutoEnded)
         }
 
-        kmView.text = String.format("%.2f km", TripStore.distanceM / 1000.0)
+        kmView.text = String.format("%.1f km", TripStore.distanceM / 1000.0)
         timeView.text = fmtDur(TripStore.elapsedMs())
 
         if (TripStore.tracking) {
@@ -509,7 +509,7 @@ class MainActivity : AppCompatActivity() {
             val stops = TripStore.parseStops(o.optJSONArray("stops"))
             val tv = TextView(this)
             var txt = "${fmtDate(start)}\n${fmtTime(start)} → ${fmtTime(end)}   •   " +
-                    "${String.format("%.2f", km)} km   •   ${fmtDur(end - start)}"
+                    "${Math.round(km)} km   •   ${fmtDur(end - start)}"
             if (stops.isNotEmpty()) {
                 txt += "\n⏸ ${stops.size} stops  •  ${fmtMin(stops.sumOf { it.durationMs })}  (tap to view)"
             }

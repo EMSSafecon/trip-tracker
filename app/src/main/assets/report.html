@@ -176,7 +176,7 @@ button.gc:hover{border-color:var(--blue)}
 var HQ_LIMIT_KM = 20;   // day km up to this = HQ, more = EX-HQ
 var OS_AWAY_KM = 20;    // day ended farther than this from the HQ location = OS (outstation)
 
-var TA_ON_HQ = false;     // Policy: "No TA allowed for Local working" -> no per-km fare / bus fare on HQ days
+var TA_ON_HQ = true;      // true = travel fare (km x rate) on every working day, also HQ. false = no TA on HQ days
 var KM_SOURCE = 'GPS';   // km come from GPS (road corrected). Meter readings are not used.
 var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) -> shown as a warning
 
@@ -193,8 +193,8 @@ function dayKm(trips) {
     gps += tripGpsKm(t);
     if (has(t.meterKm)) meter += Number(t.meterKm); else allMeter = false;
   });
-  gps = r2(gps);
-  meter = allMeter ? r2(meter) : null;
+  gps = Math.round(gps);                       // km are claimed in whole numbers (rounded off)
+  meter = allMeter ? Math.round(meter) : null;
   var useMeter = KM_SOURCE === 'METER' && meter !== null;
   return { km: useMeter ? meter : gps, gps: gps, meter: meter, source: useMeter ? 'Meter' : 'GPS',
            warn: meter !== null && Math.abs(meter - gps) > Math.max(3, gps * METER_DIFF_PCT / 100) };
@@ -225,7 +225,7 @@ function daFor(pol, ws, hotelByDesk) {
 function calcExpense(i, pol) {
   var ta = i.workingStatus !== 'HQ' || TA_ON_HQ;           // Policy: no TA for local (HQ) working
   var pt = i.travelMode === 'Public Transport';
-  var fare = ta && !pt ? r2(r2(i.km) * farePerKm(pol, i.travelMode)) : 0;
+  var fare = ta && !pt ? r2(Math.round(Number(i.km) || 0) * farePerKm(pol, i.travelMode)) : 0;
   var pub = ta && pt ? r2(i.publicTransport) : 0;
   var da = daFor(pol, i.workingStatus, i.hotelByDesk);
   var meet = i.meeting && pol ? r2(pol.meeting) : 0;
@@ -274,7 +274,7 @@ function niceDate(k) { var d = keyDate(k); return WD[d.getDay()] + ', ' + d.getD
 function time(ms) { var d = new Date(ms), h = d.getHours(); return (h % 12 || 12) + ':' + p2(d.getMinutes()) + (h < 12 ? ' AM' : ' PM'); }
 function dur(ms) { var m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min'; }
 function rs(v) { return '₹' + (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); }
-function kms(v) { return (Number(v) || 0).toFixed(1) + ' km'; }
+function kms(v) { return Math.round(Number(v) || 0) + ' km'; }
 function nn(v) { return v === '' || v == null ? null : Number(v); }
 function away(a, b, c, d) {
   var r = Math.PI / 180, x = Math.sin((c - a) * r / 2), y = Math.sin((d - b) * r / 2);
@@ -433,11 +433,11 @@ function draw() {
       .concat([['Meeting allowance', rs(pol.meeting)], ['Night travel', rs(pol.night)], ['Bike', '₹' + pol.bike + '/km'], ['Car', '₹' + pol.carDiesel + (pol.carPetrol != pol.carDiesel ? ' – ' + pol.carPetrol : '') + '/km']])
       .concat(has(pol.maxDay) ? [['Max km', pol.maxDay + ' per day, ' + pol.maxMonth + ' per month']] : [])
       .map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>' +
-      '<p class="mut" style="margin-top:8px">No TA for HQ (local) working. Outstation must be pre-approved in the TP.</p></details>';
+      '<p class="mut" style="margin-top:8px">' + (TA_ON_HQ ? 'Travel fare = km × rate on every working day.' : 'No TA for HQ (local) working.') + ' Outstation must be pre-approved in the TP.</p></details>';
   }
   h += '<div class="sum"><div><b>' + work.length + '</b><span>Working days</span></div><div><b>' +
     list.filter(function (d) { return d.label === 'Leave'; }).length + '</b><span>Leave</span></div><div><b>' +
-    sum(function (d) { return d.km; }).toFixed(1) + '</b><span>Total km</span></div><div><b>' +
+    Math.round(sum(function (d) { return d.km; })) + '</b><span>Total km</span></div><div><b>' +
     rs(sum(function (d) { return d.exp ? d.exp.grandTotal : 0; })) + '</b><span>Expense</span></div></div>';
   if (S.loading && !R) h += '<p class="mut" role="status">Loading…</p>';
   if (S.who !== '*') { $('main').innerHTML = h + calendar(list); if ($('who')) $('who').value = S.who || me(); return; }
@@ -740,7 +740,7 @@ function docsLoad() {
   });
 }
 function money(v) { return Number(v) ? rs(v) : '<span class="z">–</span>'; }
-function num1(v) { return Number(v) ? (Number(v) || 0).toLocaleString('en-IN', { maximumFractionDigits: 1 }) : '<span class="z">–</span>'; }
+function num1(v) { return Number(v) ? Math.round(Number(v)).toLocaleString('en-IN') : '<span class="z">–</span>'; }
 function initials(n) { return esc((n || '?').split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()); }
 function monthBar() {
   return '<div class="bar"><button class="ic" data-a="prev" aria-label="Previous month">‹</button><b>' + MON[S.m] + ' ' + S.y +

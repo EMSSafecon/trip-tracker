@@ -123,7 +123,7 @@ class LocationService : Service() {
     )
 
     private fun buildNotif(): Notification {
-        val km = String.format("%.2f", TripStore.distanceM / 1000.0)
+        val km = String.format("%.1f", TripStore.distanceM / 1000.0)
         val stop = TripStore.currentStop
         val text = if (stop != null)
             "Distance: $km km  •  Stopped here for ${fmtMin(stop.durationMs)}"
@@ -143,7 +143,7 @@ class LocationService : Service() {
     }
 
     private fun showEndedNotif() {
-        val km = String.format("%.2f", TripStore.distanceM / 1000.0)
+        val km = String.format("%.1f", TripStore.distanceM / 1000.0)
         val n = NotificationCompat.Builder(this, channelId())
             .setContentTitle("Trip ended automatically")
             .setContentText("Back at the starting point  •  $km km  •  ${TripStore.stops.size} stops")
