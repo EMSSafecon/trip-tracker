@@ -37,6 +37,7 @@ object Config {
         val email = Session.email(c) ?: return
         val o = JSONObject().put("profile", r.opt("profile") ?: JSONObject.NULL)
             .put("holidays", r.optJSONArray("holidays") ?: JSONArray()).put("at", System.currentTimeMillis())
+            .put("statuses", r.optJSONArray("statuses") ?: load(c).optJSONArray("statuses") ?: JSONArray())
         prefs(c).edit().putString(email, o.toString()).apply()
     }
 

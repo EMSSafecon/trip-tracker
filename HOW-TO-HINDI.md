@@ -3,7 +3,7 @@
 Background me location capture karti hai — screen band ho ya app minimize ho, phir bhi.
 Start/End time, poora rasta map par, total km, **kahan kahan ruke aur kitni der** — sab milta hai.
 
-> **Setup for Report, 9:30 Leave, Meter KM and Expense: see `SETUP-GUIDE.md` (English).**
+> **Setup for Day Status, Report, Expense and Approval: see `SETUP-GUIDE.md` (English).**
 
 ## Naya kya hai (is version me)
 1. **Timer bug theek** — END dabane ke baad timer ruk jata hai.

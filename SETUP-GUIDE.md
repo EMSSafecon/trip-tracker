@@ -1,4 +1,6 @@
-# Report, 9:30 Leave, Meter KM and Expense: setup
+# Day Status, Report, Expense and Approval: setup
+
+> Push notifications (approvals, like WhatsApp): see **NOTIFICATIONS-SETUP.md**.
 
 The admin does this once. Do it in this order: Google Sheet first, then GitHub.
 
@@ -8,9 +10,38 @@ The admin does this once. Do it in this order: Google Sheet first, then GitHub.
 3. Create a file with **+ > HTML**, name it **Report**, and paste all of `google-apps-script/Report.html`.
    If the Report file already exists, replace its code.
 4. At the top, choose the function **setup**, click **Run** and **Allow** the permissions
-   (Drive permission is for bill and meter photos).
+   (Drive permission is for bill and RC photos).
 5. **Deploy > Manage deployments > Edit (pencil) > Version: New version > Deploy**. The URL stays the same.
    Do not choose "New deployment", it changes the URL.
+
+## How the data is kept (small and simple)
+**One row per employee per day** in the **Days** sheet. That one row holds everything about the day:
+day status, attendance, trips (count, first start, last end, km, places, route link), the expense,
+and the approval (status, approver, who decided, when, reason). A second trip, a change, a resubmit or an
+approval updates the same row; nothing is added. 100 employees for a whole year is about 30,000 rows.
+
+- The last column ("Details") holds the app's trip and bill details. Do not edit it.
+- The old sheets **Trips, Stops, Attendance, Expenses, ApprovalLog** (from earlier versions) are no longer used.
+  They can be deleted after setup.
+- The report reads only the rows of the month it shows, so it stays fast as the sheet grows.
+
+## Day Status
+Every working day the employee chooses a status. The list is in the **Day Status** sheet and can be changed there:
+
+| Status | Needs trip | Expense | Counts as |
+|---|---|---|---|
+| Working, Transit, Day Meeting, HQ Meeting, Stockist Meeting, Work But Zero Calls | Yes | Full (km, fare, DA by HQ / EX-HQ / OS, allowances) | Present |
+| In House Meeting | No | DA HQ only (plus bills) | Present |
+| WFH | No | None | Present |
+| Off Duty, Holiday | No | None | Off |
+| Leave, Compensatory Leave | No | None | Leave |
+
+- **Expense** can be `Full`, `DA HQ` or `None`. **Counts as** can be `Present`, `Leave` or `Off`.
+- **9:00 AM**: a notification goes only to people who have not chosen today's status (not on a trip, not on Sunday or a holiday).
+- **9:30 AM**: if no status that needs no trip was chosen and no trip has started, the day is marked Leave.
+- START TRIP asks for the status first if it was not chosen (Working is pre-selected).
+- A trip on a day without a status counts as Working.
+- A past day's status can be set or corrected in **Report & Expense** (Day status box), until its expense is approved.
 
 ## 2. Policy and Master
 The **Policy** sheet is created by setup and already holds the whole Annexure-I policy:
@@ -27,12 +58,8 @@ Paste your employee master into the **Master** sheet, one row per employee:
 - Changes to Master and Policy show in the app within 2 minutes (they are kept for 2 minutes to make the app faster).
 
 ## Approvals
-Everything is in this one spreadsheet. Expenses go to the **Expenses** sheet (one row per person per day,
-with all amounts, bills, meter readings, photos and the status). The old "EXPENSES DETAILS" sheet and the
-old Expense Report page are no longer used.
-
-"Submit for approval" sends the day's expense straight to the approver. Status: **Submitted** (waiting),
-**Approved** or **Rejected**, with who decided, when and the reason.
+"Submit for approval" puts the expense in that day's row with status **Submitted** (waiting).
+The approver's decision (**Approved** / **Rejected**), name, time and reason go in the same row.
 
 | Who submits | Goes to |
 |---|---|
@@ -45,7 +72,6 @@ old Expense Report page are no longer used.
 - RSM / DRSM also see, read only, everything in their team that is waiting with an ASM, and the whole team's calendar.
 - The employee sees Approved / Rejected on the calendar and the reason. A rejected day can be corrected and submitted again.
 - An expense can be changed until it is approved. After approval it is locked.
-- Every submit, approve and reject is written to the **ApprovalLog** sheet.
 
 ## Car permission
 - Car is **not eligible** until approved. When an employee chooses a car, the app asks for a car request.
@@ -66,28 +92,22 @@ Open the web app URL in a browser and log in with the same email + PIN as in the
 - Everyone else sees only their own report.
 - A manager must first create an email + PIN in the app.
 
-Bill and meter photos go to the Drive folder **Trip Tracker Bills** and stay private.
+Bill and RC photos go to the Drive folder **Trip Tracker Bills** and stay private.
 Share that folder with whoever approves expenses.
 
 ## What the employee does
-1. Tap START TRIP before 9:30 AM. Enter the vehicle meter reading and take a photo
-   (bus / auto users tap "No reading").
-2. In the evening tap END TRIP and enter the end reading and photo. If the trip ended automatically,
-   the app asks for the end reading when it is opened.
-3. Open **Report & Expense** > today's date.
-4. The first time, enter the Emp Code. Name, designation, HQ, ASM and RSM come from the Master.
-5. Just tap: travel mode (remembered for next time), Meeting, Night travel, Working with
+1. In the morning tap the status at the top of the home screen and choose today's status.
+2. Working day: tap START TRIP (it asks for the status if not chosen yet). In the evening tap END TRIP.
+3. Open **Report & Expense** > the date. The first time, enter the Emp Code.
+   Name, designation, HQ, ASM and RSM come from the Master.
+4. Just tap: travel mode (remembered for next time), Meeting, Night travel, Working with
    (Alone / ASM / RSM). Add bills with a photo if any. Tap **Submit for approval**. All amounts come from the policy.
-6. The **calendar** shows every date: HQ / EX-HQ / OS / Leave, km, and the expense amount
+5. The **calendar** shows every date: HQ / EX-HQ / OS / Leave / WFH ..., km, and the expense amount
    (green = approved, amber = waiting, red = rejected, grey km = expense not filled).
 
 ## How km are counted
-- **With meter readings**: the expense uses meter km (end minus start). The report also shows GPS km.
-  If they differ by more than 20% (and 3 km), the report shows ⚠ and the manager can check the meter photos.
-- **Without meter readings**: GPS km are used. Where GPS was off for a while, the server adds the road
-  distance from Google (not a straight line).
-- If any trip of the day has no reading, GPS km are used for that day.
-- To always pay by GPS, set `KM_SOURCE = 'GPS'` in `Code.gs` and in both `Report.html` files.
+- GPS km from the trip. Where GPS was off for a while, the server adds the road distance from Google
+  (not a straight line). There is no meter reading.
 - The sheet's "Route Map" link lets Google choose its own route, so its km differ from the real route.
   The real route is shown in the app under "See route on map".
 
@@ -108,15 +128,15 @@ Share that folder with whoever approves expenses.
 | EX-HQ | Day total more than 20 km |
 | OS | The day's last trip ended more than 20 km (straight line) from HQ |
 | HQ location | Where most trips start. Can be set with `HQ Lat` / `HQ Lng` in the Employees sheet |
-| Leave | No trip started by 9:30 AM |
-| Late | Trip started after 9:30 AM: Leave changes to Late |
+| Leave | Status Leave / Compensatory Leave, or no status and no trip by 9:30 AM |
+| Late | Working day, trip started after 9:30 AM |
 | Holidays | No Leave on Sundays and on dates in the **Holidays** sheet |
 | Expense lock | Can be changed until approved. After approval it is locked. If Rejected, it can be corrected and submitted again |
 
 An employee can change the working status by hand, but the report then says "Changed by hand".
 
-To change the time or the weekly off: top of `Attendance.kt`. To change 20 km: `HQ_LIMIT_KM` / `OS_AWAY_KM`
+To change 9:00 / 9:30 or the weekly off: top of `Attendance.kt`. To change 20 km: `HQ_LIMIT_KM` / `OS_AWAY_KM`
 in `Code.gs`, `Report.html` and `app/src/main/assets/report.html`.
 
-Keep **Battery > Unrestricted** and **Autostart** ON on the phone, otherwise the 9:30 notification can come late.
+Keep **Battery > Unrestricted** and **Autostart** ON on the phone, otherwise the 9:00 and 9:30 notifications can come late.
 Leave is still marked as soon as the app is opened.

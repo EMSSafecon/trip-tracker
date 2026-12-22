@@ -85,7 +85,7 @@ class ReportActivity : AppCompatActivity() {
                 web.evaluateJavascript("window.__back ? __back() : false") { if (it != "true") finish() }
             }
         })
-        web.loadUrl("file:///android_asset/report.html")
+        web.loadUrl("file:///android_asset/report.html" + if (intent.getStringExtra("tab") == "appr") "#appr" else "")
     }
 
     override fun onDestroy() {
@@ -122,11 +122,13 @@ class ReportActivity : AppCompatActivity() {
             JSONObject().put("ok", true)
         }
         "close" -> { runOnUiThread { finish() }; JSONObject().put("ok", true) }
-        "report", "saveExpense", "linkEmployee", "carRequest", "decide" -> {
+        "report", "saveExpense", "linkEmployee", "carRequest", "decide", "setStatus" -> {
             val token = Session.token(this) ?: throw Api.ApiException("Please log in again")
             Sync.uploadAll(applicationContext)     // the sheet must have the latest trips first
             val r = Api.call(req.put("action", action).put("token", token))
             if (action == "report" || action == "linkEmployee") Config.save(this, r)
+            // Status changed in the report for a day: keep the phone in step (already on the server)
+            if (action == "setStatus" && r.optBoolean("ok")) Attendance.setDayStatus(this, req.getString("dayStatus"), req.getString("date"), synced = true)
             r
         }
         else -> throw Api.ApiException("Unknown action")

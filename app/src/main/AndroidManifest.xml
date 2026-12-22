@@ -58,6 +58,14 @@
             android:name=".InstallReceiver"
             android:exported="false"/>
 
+        <service
+            android:name=".PushService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT"/>
+            </intent-filter>
+        </service>
+
         <receiver
             android:name=".AttendanceReceiver"
             android:exported="false">

@@ -81,6 +81,7 @@ details{margin-top:14px}summary{color:var(--blue);min-height:32px;cursor:pointer
 .c-HQ em,.legend .c-HQ{color:var(--blue)}.c-EX em,.legend .c-EX{color:var(--green)}.c-OS em,.legend .c-OS{color:var(--violet)}
 .c-Leave{background:#3B1B22}.c-Leave em,.legend .c-Leave{color:var(--red)}.c-Off{background:#162033}.c-Off em{color:var(--mut)}.c-Run em{color:var(--amber)}
 .c-No b{color:var(--mut)}
+.c-St em,.legend .c-St,.tag.St{color:var(--amber)}.c-St{box-shadow:inset 0 -3px 0 var(--amber)}
 .c-HQ{box-shadow:inset 0 -3px 0 var(--blue)}.c-EX{box-shadow:inset 0 -3px 0 var(--green)}.c-OS{box-shadow:inset 0 -3px 0 var(--violet)}
 small.Approved{color:var(--green)}small.Pending{color:var(--amber)}small.Rejected{color:var(--red)}small.fill{color:var(--mut)}
 .late{position:absolute;top:0;right:-7px;width:6px;height:6px;border-radius:50%;background:var(--amber)}
@@ -117,7 +118,7 @@ var HQ_LIMIT_KM = 20;   // day km up to this = HQ, more = EX-HQ
 var OS_AWAY_KM = 20;    // day ended farther than this from the HQ location = OS (outstation)
 
 var TA_ON_HQ = false;     // Policy: "No TA allowed for Local working" -> no per-km fare / bus fare on HQ days
-var KM_SOURCE = 'METER'; // 'METER' = meter reading when every trip of the day has one, otherwise GPS. 'GPS' = always GPS.
+var KM_SOURCE = 'GPS';   // km come from GPS (road corrected). Meter readings are not used.
 var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) -> shown as a warning
 
 function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
@@ -232,6 +233,7 @@ function brief(addr) {
 // ------------------------------------------------------------------ data
 var now = new Date(), S = { y: now.getFullYear(), m: now.getMonth(), who: '', open: null, note: '', loading: false };
 var L = { trips: [], attendance: [] }, R = null, F = null, loadNo = 0;
+if (location.hash === '#appr') S.tab = 'appr';   // opened from an approval notification
 
 var store = (function () { try { return APP ? window.localStorage : window.sessionStorage; } catch (e) { return null; } })();
 function cacheKey(from) { return 'rep|' + me() + '|' + from; }
@@ -308,12 +310,19 @@ function days(email) {
     d.away = b && last && last.endLat != null ? away(b.lat, b.lng, last.endLat, last.endLng) : null;
     d.base = b;
     d.auto = d.trips.length ? autoWorkingStatus(d.km, d.away) : '';
-    d.ws = (d.exp && d.exp.workingStatus) || d.auto;
-    d.label = d.ws || (d.running ? 'Trip running' : d.att && d.att.status === 'Leave' ? 'Leave'
+    d.ws = (d.exp && d.exp.workingStatus && d.trips.length ? d.exp.workingStatus : '') || d.auto;
+    d.ds = d.att && d.att.dayStatus || '';
+    d.rule = ruleOf(d.ds);
+    d.label = d.ws || (d.running ? 'Trip running' : d.rule && !d.rule.needsTrip ? d.ds : d.att && d.att.status === 'Leave' ? 'Leave'
       : hol.indexOf(k) >= 0 ? 'Holiday' : keyDate(k).getDay() === 0 ? 'Weekly off' : d.att ? 'No trip saved' : 'No record');
     d.late = !!(d.att && d.att.status === 'Late');
     return d;
   });
+}
+/** Rule of a day status (from the "Day Status" sheet) */
+function ruleOf(name) {
+  var list = (R && R.statuses) || L.statuses || [];
+  return list.filter(function (x) { return x.name === name; })[0] || null;
 }
 function tag(t) {
   var c = t === 'EX-HQ' ? 'EX' : t === 'Trip running' ? 'Run' : /^(Holiday|Weekly)/.test(t) ? 'Off' : t.split(' ')[0];
@@ -395,8 +404,13 @@ function drawDay() {
     (d.att && d.att.startedAt ? ' <span class="mut">&nbsp;Started at ' + time(d.att.startedAt) + '</span>' : '') + '</p>';
   if (d.trips.length && d.dk.meter !== null) h += '<p class="mut" style="margin:-6px 0 12px">Meter ' + kms(d.dk.meter) + ' &nbsp;•&nbsp; GPS ' + kms(d.dk.gps) + '</p>';
   if (d.dk.warn) h += '<div class="msg">Meter and GPS km differ by ' + Math.round(Math.abs(d.dk.meter - d.dk.gps) / Math.max(d.dk.gps, 0.1) * 100) + '%. Please check the meter photos.</div>';
+  var canSet = d.email === me() && R && R.statuses && !(d.exp && d.exp.state === 'Approved');
+  if (canSet) h += '<label class="fld" style="margin:0 0 14px"><span>Day status</span><select id="dst"><option value="">Choose the status…</option>' +
+    R.statuses.map(function (o) { return '<option' + (o.name === d.ds ? ' selected' : '') + '>' + esc(o.name) + '</option>'; }).join('') + '</select></label>';
+  else if (d.ds) h += '<p style="margin:-4px 0 12px">Day status: <b>' + esc(d.ds) + '</b></p>';
   if (!d.trips.length) h += '<p class="mut" style="margin-bottom:14px">' + (d.running ? 'The trip is still running. It will show here after END TRIP.'
-    : d.label === 'Leave' ? 'No trip was started by 9:30 AM, so this day is marked as Leave.' : 'No trip is saved for this date.') + '</p>';
+    : d.rule && !d.rule.needsTrip ? 'No trip is needed for ' + esc(d.ds) + '.'
+    : d.label === 'Leave' ? 'No trip was started by 9:30 AM and no status was chosen, so this day is marked as Leave.' : 'No trip is saved for this date.') + '</p>';
   d.trips.forEach(function (t, i) {
     var link = function (u, lab) { return /^https:\/\//.test(u || '') ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">' + lab + '</a>' : ''; };
     h += '<section class="card"><h2>' + (d.trips.length > 1 ? 'Trip ' + (i + 1) + ': ' : '') + 'GPS ' + kms(tripGpsKm(t)) + ', ' + dur(t.end - t.start) + '</h2>' +
@@ -429,7 +443,7 @@ function monthKm(email, date) {
 function table(x, note) {
   var row = function (a, b) { return '<tr><td>' + a + '</td><td>' + b + '</td></tr>'; };
   return '<table class="tot">' +
-    row('Travel fare (TA)' + (note ? ' <span class="mut">' + esc(note) + '</span>' : ''), x.noTA ? '<span class="mut">Not on HQ</span>' : rs(x.travelFare)) +
+    (x.daOnly ? '' : row('Travel fare (TA)' + (note ? ' <span class="mut">' + esc(note) + '</span>' : ''), x.noTA ? '<span class="mut">Not on HQ</span>' : rs(x.travelFare))) +
     (Number(x.publicTransport) ? row('Bus / train / auto', rs(x.publicTransport)) : '') +
     row('DA', x.da === null ? 'Not set' : rs(x.da)) +
     (Number(x.meetingAllow) ? row('Meeting allowance', rs(x.meetingAllow)) : '') +
@@ -466,7 +480,9 @@ function drawExpense(d) {
       (own && !locked ? '<button class="btn" data-a="edit">✏️ ' + (x.state === 'Rejected' ? 'Correct and submit again' : 'Change expense') + '</button>' : '') + '</section>';
     return;
   }
-  if (!own || !d.trips.length) { if (d.trips.length) box.innerHTML = '<p class="mut">Expense not filled yet.</p>'; return; }
+  var daOnly = !!(d.rule && d.rule.expense === 'DA HQ' && !d.trips.length);
+  if (own && !x && d.rule && d.rule.expense === 'None') { box.innerHTML = '<p class="mut">There is no expense for ' + esc(d.ds) + '.</p>'; return; }
+  if (!own || (!d.trips.length && !daOnly)) { if (d.trips.length) box.innerHTML = '<p class="mut">Expense not filled yet.</p>'; return; }
   if (S.loading) { box.innerHTML = '<p class="mut" role="status">Loading…</p>'; return; }
   if (!R) { box.innerHTML = '<p class="mut">Connect to the internet to fill the expense.</p>'; return; }
   if (d.running) { box.innerHTML = '<p class="mut">End the running trip first, then fill the expense.</p>'; return; }
@@ -479,6 +495,7 @@ function drawExpense(d) {
   var pol = p.policy;
   if (!pol) { box.innerHTML = '<div class="msg bad">Designation "' + esc(p.designation) + '" is not in the Policy sheet. Please contact the admin.</div>'; return; }
   if (!F) F = formFrom(x, d);
+  if (daOnly) { F.ws = 'HQ'; F.mode = ''; F.daOnly = true; }
   var chip = function (a, v, on, lab) { return '<button type="button" data-a="' + a + '" data-v="' + v + '" aria-pressed="' + on + '">' + (lab || v) + '</button>'; };
   var tog = function (k, icon, lab, amt, hint) {
     return '<button type="button" class="tog" data-a="tog" data-k="' + k + '" aria-pressed="' + !!F[k] + '"><span class="ti">' + icon + '</span><span class="tx">' + lab +
@@ -486,6 +503,18 @@ function drawExpense(d) {
   };
   var why = d.auto === 'OS' ? 'day ended ' + kms(d.away) + ' from HQ' : kms(d.km) + (d.auto === 'HQ' ? ', up to ' + HQ_LIMIT_KM + ' km' : ', more than ' + HQ_LIMIT_KM + ' km');
   var ta = F.ws !== 'HQ' || TA_ON_HQ;
+  var billsHtml = F.bills.map(function (b, i) {
+      return '<div class="bill"><div class="row"><b>🧾 Bill ' + (i + 1) + '</b><button class="ic" data-a="delbill" data-i="' + i + '" aria-label="Remove bill ' + (i + 1) + '">✕</button></div>' +
+        '<div class="row"><input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Amount ₹" aria-label="Bill amount" data-b="' + i + '" data-f="amt" value="' + esc(b.amt) + '">' +
+        '<input placeholder="What for?" aria-label="Bill remark" maxlength="200" data-b="' + i + '" data-f="remark" value="' + esc(b.remark) + '"></div>' +
+        '<label class="btn photo">' + (b.photo || b.keep ? '📷 Photo added ✓ (change)' : '📷 Bill photo') + '<input type="file" accept="image/*" data-p="' + i + '"></label></div>';
+    }).join('') + (F.bills.length < 4 ? '<button class="btn" data-a="addbill">+ Add bill (parking, toll…)</button>' : '');
+  if (daOnly) {
+    box.innerHTML = '<section class="card"><h2>Fill expense</h2><p class="mut">' + esc(d.ds) + ': only DA for HQ is paid (no trip).</p>' + billsHtml +
+      '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">✓ Submit for approval</button>' +
+      (profile().approver ? '<p class="mut" style="text-align:center;margin-top:8px">Goes to ' + esc(profile().approver) + '</p>' : '') + '</section>';
+    totals(d); return;
+  }
   box.innerHTML = '<section class="card"><h2>Fill expense</h2>' +
     '<span class="lab">Working status &nbsp;<span class="pill">Auto: ' + d.auto + '</span></span><div class="chips">' +
       ['HQ', 'EX-HQ', 'OS'].map(function (v) { return chip('ws', v, F.ws === v, v + '<small>DA ' + rs(daFor(pol, v, v === 'OS' && F.hotel)) + '</small>'); }).join('') + '</div>' +
@@ -516,6 +545,7 @@ function totals(d) {
   var pol = polOf();
   var c = calcExpense({ km: d.km, travelMode: F.mode, workingStatus: F.ws, meeting: F.meeting, night: F.night,
     hotelByDesk: F.hotel && F.ws === 'OS', publicTransport: F.pt, bills: F.bills }, pol), rate = farePerKm(pol, F.mode);
+  if (F.daOnly) { c.daOnly = true; c.noTA = false; }
   $('totals').innerHTML = table(c, !c.noTA && rate ? d.km + ' km × ₹' + rate : '') +
     (c.noTA ? '<p class="mut" style="margin-top:6px">Policy: no TA for HQ (local) working.</p>' : '') +
     limitNotes(pol, d.km, monthKm(d.email, d.date) + d.km).map(function (n) { return '<div class="msg" style="margin-top:10px">' + esc(n) + '</div>'; }).join('') +
@@ -531,7 +561,7 @@ function say(t, ok) {
 
 function save(btn) {
   var d = current(), ta = F.ws !== 'HQ' || TA_ON_HQ;
-  if (!F.mode) return say('Choose how you travelled');
+  if (!F.mode && !F.daOnly) return say('Choose how you travelled');
   if (/^Car/.test(F.mode) && carLeft(d) <= 0) return say('Not eligible for car on this date. Send a car request first, or choose another travel mode');
   if (F.mode === 'Public Transport' && ta && !(Number(F.pt) > 0)) return say('Enter the bus / train / auto fare');
   if (F.bills.some(function (b) { return !(Number(b.amt) > 0); })) return say('Enter the amount of every bill, or remove the bill');
@@ -541,7 +571,7 @@ function save(btn) {
     bills: F.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
     if (!r.ok) { btn.disabled = false; btn.textContent = '✓ Submit for approval'; return say(r.error); }
     var x = r.expense;
-    if (R.profile) R.profile.travelMode = F.mode;          // remembered for the next day
+    if (R.profile && F.mode) R.profile.travelMode = F.mode;   // remembered for the next day
     if (r.car) R.car = r.car;
     R.expenses = R.expenses.filter(function (e) { return !(e.email === x.email && e.date === x.date); }).concat([x]);
     F = null; putCache(); drawDay(); scrollTo(0, 0);
@@ -563,20 +593,23 @@ function tabs() {
 function calendar(list) {
   var by = {}, today = key(new Date()), first = new Date(S.y, S.m, 1).getDay(), n = new Date(S.y, S.m + 1, 0).getDate();
   list.forEach(function (d) { by[d.date] = d; });
-  var short = { 'HQ': 'HQ', 'EX-HQ': 'EX', 'OS': 'OS', 'Leave': 'Leave', 'Weekly off': 'Off', 'Holiday': 'Holiday', 'Trip running': 'Live', 'No trip saved': '—' };
+  var short = { 'HQ': 'HQ', 'EX-HQ': 'EX', 'OS': 'OS', 'Leave': 'Leave', 'Weekly off': 'Off', 'Holiday': 'Holiday', 'Trip running': 'Live', 'No trip saved': '—',
+    'Off Duty': 'Off', 'Compensatory Leave': 'C-Leave', 'In House Meeting': 'Meeting', 'WFH': 'WFH' };
   var h = '<div class="cal" role="grid">' + WD.map(function (w) { return '<span class="cw">' + w + '</span>'; }).join('');
   for (var b = 0; b < first; b++) h += '<span></span>';
   for (var i = 1; i <= n; i++) {
     var k = key(new Date(S.y, S.m, i)), d = by[k];
     if (!d) { h += '<span class="cc fut"><b>' + i + '</b></span>'; continue; }
     var x = d.exp, lab = short[d.label] || '';
-    var cls = d.label === 'EX-HQ' ? 'EX' : d.label === 'Trip running' ? 'Run' : /^(Holiday|Weekly)/.test(d.label) ? 'Off' : d.label.split(' ')[0];
+    var cls = d.label === 'EX-HQ' ? 'EX' : d.label === 'Trip running' ? 'Run' : /^(Holiday|Weekly)/.test(d.label) ? 'Off'
+      : d.rule && !d.trips.length && !d.rule.needsTrip ? (d.rule.countsAs === 'Leave' ? 'Leave' : d.rule.countsAs === 'Off' ? 'Off' : 'St') : d.label.split(' ')[0];
+    if (!lab && d.rule && d.label === d.ds) lab = d.ds.split(' ')[0].slice(0, 7);
     h += '<button class="cc c-' + esc(cls) + (k === today ? ' today' : '') + '" data-d="' + k + '" data-e="' + esc(d.email) + '" aria-label="' + esc(niceDate(k) + ', ' + d.label +
         (d.trips.length ? ', ' + kms(d.km) : '') + (x ? ', expense ' + rs(x.grandTotal) + ' ' + stateLabel(x.state) : d.trips.length ? ', expense not filled' : '')) + '">' +
       '<b>' + i + (d.late ? '<i class="late" title="Late"></i>' : '') + '</b>' + (lab ? '<em>' + esc(lab) + '</em>' : '') +
       (x ? '<small class="' + stateCls(x.state) + '">' + rs(x.grandTotal) + '</small>' : d.trips.length ? '<small class="fill">' + Math.round(d.km) + ' km</small>' : '') + '</button>';
   }
-  h += '</div><div class="legend"><span class="c-HQ">HQ</span><span class="c-EX">EX-HQ</span><span class="c-OS">OS</span><span class="c-Leave">Leave</span>' +
+  h += '</div><div class="legend"><span class="c-HQ">HQ</span><span class="c-EX">EX-HQ</span><span class="c-OS">OS</span><span class="c-Leave">Leave</span><span class="c-St">No-trip status</span>' +
     '<span><small class="Approved">₹</small> Approved</span><span><small class="Pending">₹</small> Waiting</span><span><small class="Rejected">₹</small> Rejected</span><span><small class="fill">km</small> Expense not filled</span></div>';
   var todo = list.filter(function (d) { return d.trips.length && !d.running && d.email === me() && (!d.exp || d.exp.state === 'Rejected'); });
   if (todo.length) h += '<div class="msg" style="margin-top:12px">' + todo.length + ' day' + (todo.length > 1 ? 's need' : ' needs') + ' an expense. Tap a date with km to fill it.</div>';
@@ -741,6 +774,20 @@ $('main').addEventListener('input', function (e) {
 $('main').addEventListener('change', function (e) {
   var t = e.target;
   if (t.id === 'who') { S.who = t.value; draw(); }
+  else if (t.id === 'dst' && t.value) {
+    var dd = current(); t.disabled = true;
+    call('setStatus', { date: dd.date, dayStatus: t.value }, function (r) {
+      t.disabled = false;
+      if (!r.ok) return alertMsg(r.error);
+      [R.attendance, L.attendance || []].forEach(function (list) {
+        for (var i = list.length - 1; i >= 0; i--) if (list[i].email === r.day.email && list[i].date === r.day.date) list.splice(i, 1);
+        list.push(r.day);
+      });
+      var ru = ruleOf(r.day.dayStatus);
+      if (ru && ru.expense === 'None') R.expenses = R.expenses.filter(function (e) { return !(e.email === r.day.email && e.date === r.day.date && e.state !== 'Approved'); });
+      F = null; putCache(); drawDay();
+    });
+  }
   else if (t.id === 'go' && t.value && t.value <= key(new Date())) {
     var d = keyDate(t.value), same = d.getFullYear() === S.y && d.getMonth() === S.m;
     S.open = { date: t.value, email: S.who && S.who !== '*' ? S.who : me() }; S.y = d.getFullYear(); S.m = d.getMonth();

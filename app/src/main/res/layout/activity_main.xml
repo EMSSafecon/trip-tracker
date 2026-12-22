@@ -58,6 +58,20 @@
     </LinearLayout>
 
     <!-- Map -->
+    <TextView
+        android:id="@+id/notifOff"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginBottom="8dp"
+        android:background="@drawable/pill_bg"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="10dp"
+        android:text="🔕  Notifications are off. Tap here to turn them on."
+        android:textColor="#FBBF24"
+        android:textSize="14sp"
+        android:visibility="gone"/>
+
     <!-- Small map; tap to open it big -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/mapCard"

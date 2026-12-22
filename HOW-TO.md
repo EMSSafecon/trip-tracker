@@ -3,7 +3,7 @@
 Records your location in the background — even with the screen off or the app minimized.
 Shows start/end time, the full route on a map, total km, and **where you stopped and for how long**.
 
-> **Setup for Report, 9:30 Leave, Meter KM and Expense: see `SETUP-GUIDE.md`.**
+> **Setup for Day Status, Report, Expense and Approval: see `SETUP-GUIDE.md`.**
 
 ## Features
 1. **Timer stops on END** — the timer freezes when the trip ends.
