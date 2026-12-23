@@ -428,7 +428,7 @@ function draw() {
   var h = tabs() + '<div class="bar"><button class="ic" data-a="prev" aria-label="Previous month">‹</button><b>' + MON[S.m] + ' ' + S.y +
     '</b><button class="ic" data-a="next" aria-label="Next month"' + (S.y === now.getFullYear() && S.m === now.getMonth() ? ' disabled style="opacity:.35"' : '') + '>›</button></div>';
   h += '<div class="two">';
-  if (people().length > 1) h += '<label class="fld"><span>Employee</span><select id="who"><option value="*">Everyone</option>' +
+  if (people().length > 1) h += '<label class="fld"><span>Employee</span><select id="who"><option value="*">All</option>' +
     people().map(function (p) { return '<option value="' + esc(p.email) + '">' + esc(p.name || p.email) + '</option>'; }).join('') + '</select></label>';
   h += '<label class="fld"' + (people().length > 1 ? '' : ' style="grid-column:1/-1"') + '><span>Open a date</span><input type="date" id="go" max="' + key(new Date()) + '"></label></div>';
   if (S.note) h += '<div class="msg">' + esc(S.note) + '</div>';
@@ -699,7 +699,7 @@ function save(btn) {
   });
 }
 
-function stateLabel(st) { return st === 'Submitted' ? 'Waiting for approval' : st; }
+function stateLabel(st) { return st === 'Submitted' ? 'Approval pending' : st; }
 function stateCls(st) { return st === 'Approved' ? 'Approved' : st === 'Rejected' ? 'Rejected' : 'Pending'; }
 function stateTag(st) { return '<span class="tag ' + stateCls(st) + '">' + esc(stateLabel(st)) + '</span>'; }
 
@@ -713,7 +713,7 @@ function tabs() {
   return '<nav class="tabs" role="tablist" aria-label="Sections">' + (isAdmin() ? '<div class="brand"><span class="logo" role="img" aria-label="Wellcon Animal Health"></span>Wellcon Expense <small>Admin</small></div>' : '') +
     (isAdmin() ? '' : b('cal', '<i>📅</i> My calendar')) + b('team', '<i>📊</i> Expenses') +
     (R && (R.isApprover || R.admin) ? b('appr', '<i>✅</i> Approvals' + (n ? ' <span class="cnt">' + n + '</span>' : '')) : '') +
-    b('docs', '<i>🧾</i> Bills &amp; RC') + '</nav>';
+    b('docs', '<i>🚗</i> Vehicle RC') + '</nav>';
 }
 
 /** Month as a calendar. Each date shows its status, km and expense. */
@@ -760,8 +760,10 @@ function carBox(d) {
     : (c.allowed ? 'All ' + c.allowed + ' approved car days of this month are used.' : 'Working by car needs approval first.') +
       ' One approval allows ' + c.perApproval + ' car days in the month.' + (c.rejected ? '<br>Last request rejected: ' + esc(c.rejected) : '')) + '</div>';
   if (!c.pending) {
-    h += '<label class="btn photo">' + (F.rc ? '📷 RC photo added ✓ (change)' : c.hasRC ? '📷 Change RC photo (optional, RC on file ✓)' : '📷 Add vehicle RC photo (required)') +
-      '<input type="file" accept="image/*" data-rc="1"></label>' +
+    // The RC is attached only once per employee; later requests need no photo
+    h += (c.hasRC ? '<p class="okline">✓ Your vehicle RC is already on file. Just send the request.</p>'
+      : '<label class="btn photo">' + (F.rc ? '📷 RC photo added ✓ (change)' : '📷 Add vehicle RC photo (needed only once)') +
+        '<input type="file" accept="image/*" data-rc="1"></label>') +
       '<button class="btn p" data-a="carreq">Request car approval</button><div id="carmsg"></div>';
   }
   return h;
@@ -770,7 +772,7 @@ function carBox(d) {
 
 // ------------------------------------------------------------------ team expenses (admin / ASM / RSM; made for a computer screen too)
 var T = { data: null, days: null, person: null, q: '', exp: null, busy: false, sort: { k: 'name', dir: 1 }, desig: '', hq: '', show: '', limit: 50,
-          docs: null, docsBusy: false, dq: '', dshow: '' };
+          docs: null, docsBusy: false, dq: '' };
 function monthKey() { return S.y + '-' + p2(S.m + 1); }
 function narrow() { return innerWidth < 760; }
 function teamLoad(email) {
@@ -819,7 +821,7 @@ function opt(v, cur, lab) { return '<option value="' + esc(v) + '"' + (v === cur
 function uniq(list, f) { var o = []; list.forEach(function (x) { var v = f(x); if (v && o.indexOf(v) < 0) o.push(v); }); return o.sort(); }
 
 var COLS = [['Employee', 'name'], ['Days', 'working'], ['Leave', 'leave'], ['KM', 'km'], ['Travel fare', 'ta'], ['DA', 'da'], ['Meeting', 'meet'],
-  ['Night', 'night'], ['Bills', 'bills'], ['Total', 'claimed'], ['Approved', 'approved'], ['Waiting', 'waiting'], ['Not filled', 'notFilled']];
+  ['Night', 'night'], ['Bills', 'bills'], ['Total', 'claimed'], ['Approved', 'approved'], ['Pending', 'waiting'], ['Not filed', 'notFilled']];
 
 function teamList() {
   var q = T.q.toLowerCase();
@@ -830,7 +832,6 @@ function teamList() {
     if (T.show === 'waiting' && !p.t.waiting) return false;
     if (T.show === 'notfilled' && !p.t.notFilled) return false;
     if (T.show === 'approved' && !p.t.approved) return false;
-    if (T.show === 'none' && p.t.claimed) return false;
     return true;
   });
   var k = T.sort.k, d = T.sort.dir;
@@ -852,14 +853,14 @@ function drawTeam() {
   h += '<div class="kpis"><div class="kpi"><span>Employees</span><b>' + list.length + (list.length !== all.length ? ' <small>of ' + all.length + '</small>' : '') + '</b></div>' +
     '<div class="kpi b"><span>Total claimed</span><b>' + rs(tot('claimed')) + '</b></div>' +
     '<div class="kpi g"><span>Approved</span><b>' + rs(tot('approved')) + '</b></div>' +
-    '<div class="kpi a"><span>Waiting for approval</span><b>' + rs(tot('waiting')) + '</b></div>' +
+    '<div class="kpi a"><span>Approval pending</span><b>' + rs(tot('waiting')) + '</b></div>' +
     '<div class="kpi"><span>Total km</span><b>' + num1(tot('km')) + '</b></div>' +
-    '<div class="kpi r"><span>Days not filled</span><b>' + tot('notFilled') + '</b></div></div>';
+    '<div class="kpi r"><span>Expenses not filed</span><b>' + tot('notFilled') + '</b></div></div>';
   h += '<div class="filters"><input id="tq" type="search" placeholder="Search name, code, HQ, ASM…" aria-label="Search employees" value="' + esc(T.q) + '">' +
     '<select id="fdesig" aria-label="Designation">' + opt('', T.desig, 'All designations') + uniq(all, function (p) { return p.designation; }).map(function (v) { return opt(v, T.desig); }).join('') + '</select>' +
     '<select id="fhq" aria-label="HQ">' + opt('', T.hq, 'All HQ') + uniq(all, function (p) { return p.hq; }).map(function (v) { return opt(v, T.hq); }).join('') + '</select>' +
-    '<select id="fshow" aria-label="Show">' + opt('', T.show, 'Everyone') + opt('waiting', T.show, 'Waiting for approval') + opt('notfilled', T.show, 'Days not filled') +
-      opt('approved', T.show, 'Has approved expense') + opt('none', T.show, 'No expense yet') + '</select>' +
+    '<select id="fshow" aria-label="Show">' + opt('', T.show, 'All') + opt('waiting', T.show, 'Approval pending') + opt('notfilled', T.show, 'Expenses not filed') +
+      opt('approved', T.show, 'Approved expenses') + '</select>' +
     '<button class="btn p" data-a="export"' + (T.exp && T.exp.busy ? ' disabled' : '') + '>' + (T.exp && T.exp.busy ? 'Making the sheet…' : '📊 Export to Google Sheet') + '</button></div>';
   h += exportBox();
   var shown = list.slice(0, T.limit);
@@ -869,7 +870,7 @@ function drawTeam() {
       return '<button class="pcard" data-a="person" data-e="' + esc(p.email) + '"><span class="av sm">' + initials(p.name) + '</span><span class="pc"><b>' + esc(p.name) + '</b>' +
         '<span class="mut">' + esc([p.empCode, p.designation, p.hq].filter(String).join(' • ')) + '</span><span class="pm">' +
         (p.t.approved ? '<span class="Approved">✓ ' + rs(p.t.approved) + '</span>' : '') + (p.t.waiting ? '<span class="Pending">⏳ ' + rs(p.t.waiting) + '</span>' : '') +
-        (p.t.km ? '<span>' + num1(p.t.km) + ' km</span>' : '') + (p.t.notFilled ? '<span class="Late">' + p.t.notFilled + ' not filled</span>' : '') + '</span></span>' +
+        (p.t.km ? '<span>' + num1(p.t.km) + ' km</span>' : '') + (p.t.notFilled ? '<span class="Late">' + p.t.notFilled + ' not filed</span>' : '') + '</span></span>' +
         '<b class="pt">' + (p.t.claimed ? rs(p.t.claimed) : '<span class="z">–</span>') + '</b></button>';
     }).join('') + '</div>';
   } else {
@@ -887,7 +888,7 @@ function drawTeam() {
   }
   if (list.length > shown.length) h += '<button class="btn" data-a="more">Show more (' + (list.length - shown.length) + ' more)</button>';
   if (!list.length) h += '<div class="empty">🔍<p>Nobody matches these filters.</p></div>';
-  h += '<p class="mut" style="margin-top:10px">' + (narrow() ? 'Tap a name' : 'Click a name') + ' to see every day: km, rate, each amount, bills and RC. Total = approved + waiting (rejected days are not counted).</p></div>';
+  h += '<p class="mut" style="margin-top:10px">' + (narrow() ? 'Tap a name' : 'Click a name') + ' to see every day: km, rate, each amount, bills and RC. Total = approved + pending (rejected days are not counted).</p></div>';
   $('main').innerHTML = h;
 }
 
@@ -956,9 +957,16 @@ function drawPerson() {
   $('main').innerHTML = h + '</div>';
 }
 
-// ------------------------------------------------------------------ bills and RC (every attachment, with pictures)
+// ------------------------------------------------------------------ vehicle RC, one row per employee (bills are shown in Expenses)
+function rcList() {
+  var by = {}, list = [];
+  var row = function (x) { if (!by[x.email]) list.push(by[x.email] = { email: x.email, name: x.name, empCode: x.empCode, rc: false, cars: [] }); return by[x.email]; };
+  T.docs.rc.forEach(function (r) { row(r).rc = true; });
+  T.docs.cars.forEach(function (c) { row(c).cars.push(c); });
+  return list.sort(function (a, b) { return a.name.localeCompare(b.name); });
+}
 function drawDocs() {
-  $('title').textContent = 'Bills & RC';
+  $('title').textContent = 'Vehicle RC';
   var h = tabs() + '<div class="page">' + monthBar();
   if (!T.docs || (T.docs.month && T.docs.month !== monthKey())) {
     try { var dc = store && JSON.parse(store.getItem('docs_' + monthKey()) || 'null'); if (dc) { T.docs = dc; if (!T.docsBusy) docsLoad(); return drawDocs(); } } catch (e) {}
@@ -967,37 +975,25 @@ function drawDocs() {
     return;
   }
   if (T.docs.error) { $('main').innerHTML = h + '<div class="msg bad">' + esc(T.docs.error) + '</div></div>'; return; }
-  var q = T.dq.toLowerCase(), hit = function (x) { return !q || [x.name, x.empCode, x.remark].join(' ').toLowerCase().indexOf(q) >= 0; };
-  var bills = T.docs.bills.filter(function (b) { return hit(b) && (!T.dshow || T.dshow === 'rc' ? T.dshow !== 'rc' : T.dshow === 'nophoto' ? !b.photo : b.state === T.dshow); });
-  var sum = bills.reduce(function (a, b) { return a + (Number(b.amt) || 0); }, 0);
-  h += '<div class="kpis"><div class="kpi"><span>Bills</span><b>' + bills.length + '</b></div><div class="kpi b"><span>Bill amount</span><b>' + rs(sum) + '</b></div>' +
-    '<div class="kpi r"><span>Bills without photo</span><b>' + bills.filter(function (b) { return !b.photo; }).length + '</b></div><div class="kpi"><span>RC on file</span><b>' + T.docs.rc.length + '</b></div></div>';
-  h += '<div class="filters"><input id="dq" type="search" placeholder="Search name, code or bill remark…" aria-label="Search bills" value="' + esc(T.dq) + '">' +
-    '<select id="dshow" aria-label="Show">' + opt('', T.dshow, 'All bills') + opt('Submitted', T.dshow, 'Waiting for approval') + opt('Approved', T.dshow, 'Approved') +
-    opt('Rejected', T.dshow, 'Rejected') + opt('nophoto', T.dshow, 'Without photo') + opt('rc', T.dshow, 'RC and car requests only') + '</select></div>';
-  if (T.dshow !== 'rc') {
-    h += '<h3 class="sec">Bills (' + bills.length + ')</h3>';
-    h += bills.length ? '<div class="gal">' + bills.slice(0, T.dlimit || 60).map(function (b) {
-      var cap = b.name + ' • ' + niceDate(b.date) + ' • Bill ' + b.n + ': ' + rs(b.amt) + ' ' + (b.remark || '');
-      var inner = '<span class="th"' + (b.photo ? ' data-th="' + esc(JSON.stringify({ kind: 'bill', email: b.email, date: b.date, n: b.n })) + '"' : '') + '>' + (b.photo ? '' : '<em>No photo</em>') + '</span>' +
-        '<span class="gi"><b>' + rs(b.amt) + '</b> ' + stateTag(b.state) + '<span>' + esc(b.remark || 'Bill ' + b.n) + '</span><span class="mut">' + esc(b.name) + ' • ' + keyDate(b.date).getDate() + ' ' + MON[keyDate(b.date).getMonth()].slice(0, 3) + '</span></span>';
-      return b.photo ? phBtn({ kind: 'bill', email: b.email, date: b.date, n: b.n }, inner, cap, 'gc') : '<div class="gc">' + inner + '</div>';
-    }).join('') + '</div>' + (bills.length > (T.dlimit || 60) ? '<button class="btn" data-a="dmore">Show more bills (' + (bills.length - (T.dlimit || 60)) + ' more)</button>' : '')
-      : '<div class="empty">🧾<p>No bills in this month.</p></div>';
-  }
-  if (!T.dshow || T.dshow === 'rc') {
-    var rc = T.docs.rc.filter(hit), cars = T.docs.cars.filter(hit);
-    h += '<h3 class="sec">Vehicle RC (' + rc.length + ')</h3>' + (rc.length ? '<div class="gal">' + rc.map(function (r) {
-      var car = T.docs.cars.filter(function (c) { return c.email === r.email; }).pop();
-      return phBtn({ kind: 'rc', email: r.email }, '<span class="th" data-th="' + esc(JSON.stringify({ kind: 'rc', email: r.email })) + '"></span><span class="gi"><b>' + esc(r.name) + '</b><span class="mut">' + esc(r.empCode) + '</span>' +
-        (car ? '<span class="cm">Car this month: ' + stateTag(car.state === 'Pending' ? 'Submitted' : car.state) + '</span>' : '') + '</span>', r.name + ' • Vehicle RC', 'gc');
-    }).join('') + '</div>' : '<p class="mut">No RC uploaded yet.</p>');
-    if (cars.length) h += '<h3 class="sec">Car requests this month (' + cars.length + ')</h3><div class="tw"><table class="grid"><thead><tr><th class="l">Employee</th><th class="l">Requested</th><th class="l">Status</th><th class="l">Decided by</th><th class="l">RC</th></tr></thead><tbody>' +
-      cars.map(function (c) { return '<tr class="nx"><td class="who"><b>' + esc(c.name) + '</b><span>' + esc(c.empCode) + '</span></td><td class="l">' + esc(c.requested) + '</td><td class="l">' + stateTag(c.state === 'Pending' ? 'Submitted' : c.state) +
-        '</td><td class="l">' + esc(c.by || '–') + '</td><td class="l">' + (c.photo ? phBtn({ kind: 'car', id: c.id }, 'View RC', c.name + ' • RC with car request') : '–') + '</td></tr>'; }).join('') + '</tbody></table></div>';
-  }
+  var q = T.dq.toLowerCase(), all = rcList(), list = all.filter(function (x) { return !q || (x.name + ' ' + x.empCode).toLowerCase().indexOf(q) >= 0; });
+  h += '<div class="filters"><input id="dq" type="search" placeholder="Search name or code…" aria-label="Search employees" value="' + esc(T.dq) + '"></div>';
+  h += '<h3 class="sec">Vehicle RC (' + list.filter(function (x) { return x.rc; }).length + ')</h3>';
+  var none = '<span class="z">–</span>', state = function (c) { return stateTag(c.state === 'Pending' ? 'Submitted' : c.state); };
+  var btn = function (x) { return x.rc ? phBtn({ kind: 'rc', email: x.email }, 'View RC', x.name + ' • Vehicle RC') : '<span class="mut">No RC</span>'; };
+  if (!list.length) h += '<div class="empty">🚗<p>' + (all.length ? 'No employee matches this search.' : 'No RC uploaded yet.') + '</p></div>';
+  else if (narrow()) h += '<div class="plist">' + list.map(function (x) {
+    var c = x.cars[x.cars.length - 1];
+    return '<div class="pcard"><span class="pc"><b>' + esc(x.name) + '</b><span class="mut">' + esc(x.empCode) + '</span>' +
+      (c ? '<span class="pm"><span>Car request ' + esc(c.requested) + '</span>' + state(c) + (c.by ? '<span class="mut">by ' + esc(c.by) + '</span>' : '') +
+        (x.cars.length > 1 ? '<span class="mut">' + x.cars.length + ' requests this month</span>' : '') + '</span>' : '<span class="pm mut">No car request this month</span>') + '</span>' + btn(x) + '</div>';
+  }).join('') + '</div>';
+  else h += '<div class="tw"><table class="grid"><thead><tr><th class="l">Employee</th><th class="l">Car requests this month</th><th class="l">Last requested</th><th class="l">Status</th><th class="l">Decided by</th><th class="l">RC</th></tr></thead><tbody>' +
+    list.map(function (x) {
+      var c = x.cars[x.cars.length - 1];
+      return '<tr class="nx"><td class="who"><b>' + esc(x.name) + '</b><span>' + esc(x.empCode) + '</span></td><td class="l">' + (x.cars.length || none) + '</td><td class="l">' + (c ? esc(c.requested) : none) +
+        '</td><td class="l">' + (c ? state(c) : none) + '</td><td class="l">' + (c && c.by ? esc(c.by) : none) + '</td><td class="l">' + btn(x) + '</td></tr>';
+    }).join('') + '</tbody></table></div>';
   $('main').innerHTML = h + '</div>';
-  loadThumbs();
 }
 
 // ------------------------------------------------------------------ pictures: small ones in the gallery, a big viewer on click
@@ -1281,7 +1277,7 @@ function otpLogin() {
 }
 
 // ------------------------------------------------------------------ events
-function month(n) { var d = new Date(S.y, S.m + n, 1); if (d > new Date()) return; S.y = d.getFullYear(); S.m = d.getMonth(); T.data = T.days = T.exp = T.docs = null; T.limit = 50; T.dlimit = 60; load(); }
+function month(n) { var d = new Date(S.y, S.m + n, 1); if (d > new Date()) return; S.y = d.getFullYear(); S.m = d.getMonth(); T.data = T.days = T.exp = T.docs = null; T.limit = 50; load(); }
 /** Phone back button: true = handled here */
 window.__back = function () { if (LB) { closeViewer(); return true; } if (T.person && S.tab === 'team') { T.person = null; T.days = null; draw(); return true; } if (!S.open) return false; S.open = null; F = null; draw(); scrollTo(0, S.y0 || 0); return true; };
 $('back').onclick = function () { if (!window.__back() && APP) call('close', {}, function () {}); };
@@ -1338,7 +1334,6 @@ $('main').addEventListener('click', function (e) {
   else if (a === 'person') { T.person = b.dataset.e; T.days = null; T.err = ''; draw(); scrollTo(0, 0); }
   else if (a === 'sort') { var k = b.dataset.v; T.sort = { k: k, dir: T.sort.k === k ? -T.sort.dir : (k === 'name' ? 1 : -1) }; draw(); }
   else if (a === 'more') { T.limit += 50; draw(); }
-  else if (a === 'dmore') { T.dlimit = (T.dlimit || 60) + 60; draw(); }
   else if (a === 'ph') openViewer(b);
   else if (a === 'allpeople') { T.person = null; T.days = null; draw(); }
   else if (a === 'export') {
@@ -1362,7 +1357,7 @@ $('main').addEventListener('click', function (e) {
     var cm = function (t, ok) { $('carmsg').innerHTML = '<div class="msg ' + (ok ? 'ok' : 'bad') + '" role="alert" style="margin-top:10px">' + esc(t) + '</div>'; $('carmsg').scrollIntoView({ block: 'center' }); };
     if (!F.rc && !(R.car && R.car.hasRC)) return cm('Please add a photo of the vehicle RC first (tap the button above).');
     b.disabled = true; b.textContent = 'Sending…';
-    call('carRequest', { month: d.date.slice(0, 7), rcPhoto: F.rc || '' }, function (r) {
+    call('carRequest', { month: d.date.slice(0, 7), rcPhoto: R.car && R.car.hasRC ? '' : F.rc || '' }, function (r) {
       if (!r.ok) { b.disabled = false; b.textContent = 'Request car approval'; return cm(r.error); }
       R.car = r.car; F.rc = null; putCache(); drawExpense(current());
     });
@@ -1397,7 +1392,6 @@ $('main').addEventListener('change', function (e) {
   else if (t.id === 'fdesig') { T.desig = t.value; T.limit = 50; draw(); }
   else if (t.id === 'fhq') { T.hq = t.value; T.limit = 50; draw(); }
   else if (t.id === 'fshow') { T.show = t.value; T.limit = 50; draw(); }
-  else if (t.id === 'dshow') { T.dshow = t.value; draw(); }
 
   else if (t.id === 'dst' && t.value) {
     var dd = current(); t.disabled = true;

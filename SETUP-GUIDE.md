@@ -105,7 +105,8 @@ The approver's decision (**Approved** / **Rejected**), name, time and reason go 
 
 ## Car permission
 - Car is **not eligible** until approved. When an employee chooses a car, the app asks for a car request.
-- The first request needs a photo of the vehicle **RC** (kept for later requests, can be changed).
+- The first request needs a photo of the vehicle **RC** . It is attached only once;
+  later requests need no photo. To let someone attach a new RC, clear their **RC Photo** cell in the **Employees** sheet.
 - The request goes to the same approver as expenses (above), and HR / Admin can approve it too.
 - One approval = **8 car working days in that month**. When the 8 days are used, the employee requests again.
 - Requests are in the **CarRequests** sheet. To change 8 days, change `CAR_DAYS_PER_APPROVAL` in `Code.gs`.
@@ -126,13 +127,13 @@ Who sees whom:
 - Everyone else sees only their own report.
 
 The admin screen works like software: a menu on the left on a computer, tabs at the top on a phone.
-Admin (Report Access ALL) sees **Expenses, Approvals, Bills & RC** (no "My calendar", since the admin does not travel).
+Admin (Report Access ALL) sees **Expenses, Approvals, Vehicle RC** (no "My calendar", since the admin does not travel).
 ASM / RSM also see their own calendar.
 
 **📊 Expenses**
-- Month totals: employees, claimed, approved, waiting, km, days not filled.
-- One row per employee: days, leave, km, travel fare, DA, meeting, night, bills, total, approved, waiting, not filled.
-- Search, filter by designation, HQ, or show only "Waiting for approval" / "Days not filled" / "No expense yet".
+- Month totals: employees, claimed, approved, approval pending, km, expenses not filed.
+- One row per employee: days, leave, km, travel fare, DA, meeting, night, bills, total, approved, pending, not filed.
+- Search, filter by designation, HQ, or show only "Approval pending" / "Expenses not filed" / "Approved expenses".
 - Click a column title to sort (e.g. highest total first). 50 employees at a time, "Show more" for the rest.
   The header and the total row stay in place while scrolling.
 - Click a name: every day with day status, HQ / EX-HQ / OS, travel mode, km, **rate per km**, each amount, total,
@@ -140,10 +141,9 @@ ASM / RSM also see their own calendar.
 - **📊 Export to Google Sheet** makes a Google Sheet in Drive folder **Trip Tracker Reports** (tabs *Summary* and
   *Daily details*); **Download as Excel** gives an .xlsx. Exporting again updates the same sheet.
 
-**🧾 Bills & RC**
-- Every bill of the month as a picture card (amount, remark, employee, date, approval status), filter by
-  waiting / approved / rejected / without photo, and search.
-- Every vehicle RC on file, and the car requests of the month with their status.
+**🚗 Vehicle RC**
+- One row per employee: RC, and the latest car request of the month with its status and who decided it.
+- Bills are shown in **Expenses** (click a name).
 - Click any picture to open it large; ‹ › moves to the next one, Esc closes.
 - The pictures open here even though the Drive files stay private: the server shows them only to people who may
   see that employee (admin, or that employee's ASM / DRSM / RSM).

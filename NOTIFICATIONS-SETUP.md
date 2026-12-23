@@ -44,12 +44,9 @@ Push uses Google Firebase (free). It is done once, by the admin, on a computer. 
 13. On the phone: open the app > **Update**. Open the app once, and allow notifications if asked.
 
 ## Part E: Test
-14. In the app tap your email at the top > **Test notification**.
-    A notification "Notifications are working ✓" should arrive in a few seconds.
-    - "Push is not in this app build": the `GOOGLE_SERVICES_JSON` secret is missing (Part B), or the app is not updated.
-    - "Push is not set up on the server": `FCM_SERVICE_ACCOUNT` is missing (Part C), or the new version was not deployed.
-    - Sent but nothing arrives: see Part F. If it still fails, in Firebase **Project settings > Cloud Messaging**,
-      check that **Firebase Cloud Messaging API (V1)** is **Enabled**.
+14. Submit an expense from an employee's phone: the approver's phone should get a notification in a few seconds.
+    If nothing arrives, run **checkNotifications** in Apps Script (see "Not arriving?" below) and see Part F.
+    Also check in Firebase **Project settings > Cloud Messaging** that **Firebase Cloud Messaging API (V1)** is **Enabled**.
 15. Every approver (ASM, RSM, HR) must update the app and open it once, so the server knows their phone.
 
 ## Part F: Phone settings (needed for Realme, Oppo, Vivo, Xiaomi, Samsung)
@@ -64,16 +61,16 @@ If notifications are off, the app shows a yellow bar at the top: tap it to turn 
 
 ## Not arriving? Find the exact reason
 
-**1. On the phone (anyone):** tap the account icon ▸ **Test notification**. A box shows a check for every step:
+**1. Common reasons:**
 
-| Line | What to do if it shows ✗ |
+| Reason | What to do |
 |---|---|
 | App was built without Firebase | Part B: add GOOGLE_SERVICES_JSON on GitHub, build again, install the new app |
 | Notifications are OFF for this app | Phone Settings ▸ Apps ▸ Wellcon Expense ▸ Notifications ▸ On |
 | Server: FCM_SERVICE_ACCOUNT is missing | Part C, then Deploy ▸ Manage deployments ▸ Edit ▸ **New version** |
 | Firebase rejected the key | Paste the whole key file again in Part C (from `{` to `}`) |
 | Your approver has not opened the app with this Emp Code | The ASM must log in to the app once and enter **their own Emp Code** (the same code as in the ASM Code column of the Master). Or put the ASM's email in Master column I (Email) on the ASM's own row |
-| Your approver's phone has no notification token | The ASM must install the **new** app and open it once (then tap Test notification on their phone) |
+| Your approver's phone has no notification token | The ASM must install the **new** app and open it once |
 
 **2. In Apps Script (admin):** open the script, choose **checkNotifications** in the function list at the top, press **Run**, then look at the **Execution log**. It lists every ASM / DRSM / RSM with ✓ or ✗ and the reason, and the last 30 notifications with what happened to each (sent, or why not).
 

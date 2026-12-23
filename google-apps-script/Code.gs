@@ -1217,7 +1217,7 @@ function carRequest(req, s) {
     if (cs.pending) return err('A car request is already waiting for approval');
     if (cs.left > 0) return err('You still have ' + cs.left + ' car days this month');
     var rc = emp.rcPhoto;
-    if (req.rcPhoto) {
+    if (!rc && req.rcPhoto) {          // attached only once; to ask again, clear the person's RC Photo cell in Employees
       rc = savePhoto(req.rcPhoto, 'RC-' + emp.empCode + '-' + Utilities.formatDate(now, TZ, 'yyyyMMdd-HHmm'));
       sheet('Employees').getRange(emp.row, 12).setValue(rc);
       dropCache('Employees');
@@ -1381,25 +1381,15 @@ function exportSheet(req, s) {
 }
 
 /**
- * Bills and RC photos of the month for everyone this person may see (admin = all).
+ * Vehicle RC and the month's car requests for everyone this person may see (admin = all).
  * Only the list; each picture is fetched with photo() when it is shown.
  */
 function documents(req, s) {
   var mon = str(req.month);
   if (!/^\d{4}-\d{2}$/.test(mon)) return err('Bad month');
   ensureSheets();
-  var list = teamData(s.email, mon), bills = [], rc = [], seen = {};
-  list.forEach(function (p) {
-    seen[p.email] = p;
-    p.days.forEach(function (v) {
-      var det = details(v), st = str(v[D.exStatus]);
-      if (!st) return;
-      det.bills.forEach(function (b, i) {
-        bills.push({ email: p.email, name: p.name, empCode: p.empCode, date: dayKey(v[D.date]), n: i + 1, amt: b.amt,
-                     remark: b.remark, photo: !!b.photo, state: st });
-      });
-    });
-  });
+  var rc = [], seen = {};
+  teamData(s.email, mon).forEach(function (p) { seen[p.email] = p; });
   employees().forEach(function (e) {
     if (seen[e.email] && e.rcPhoto) rc.push({ email: e.email, name: seen[e.email].name, empCode: e.empCode, kind: 'rc' });
   });
@@ -1407,8 +1397,7 @@ function documents(req, s) {
     return { id: str(v[0]), email: normEmail(v[1]), name: str(v[3]), empCode: str(v[2]), state: str(v[10]), by: str(v[11]),
              requested: dayKey(v[7]), photo: !!str(v[6]) };
   });
-  bills.sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.name.localeCompare(b.name); });
-  return { ok: true, month: mon, bills: bills, rc: rc, cars: cars };
+  return { ok: true, month: mon, bills: [], rc: rc, cars: cars };
 }
 
 /**
