@@ -67,7 +67,7 @@ Every working day the employee chooses a status. The list is in the **Day Status
 | Leave, Compensatory Leave | No | None | Leave |
 
 - **Expense** can be `Full`, `DA HQ` or `None`. **Counts as** can be `Present`, `Leave` or `Off`.
-- **9:00 AM**: a notification goes only to people who have not chosen today's status (not on a trip, not on Sunday or a holiday).
+- **9:00 AM**: a notification goes to people who have not started work: no status chosen, or a status that needs a trip but no trip started. It warns that the day will be marked Leave at 9:30. Not on Sunday or a holiday.
 - **9:30 AM**: if no status that needs no trip was chosen and no trip has started, the day is marked Leave.
 - START TRIP asks for the status first if it was not chosen (Working is pre-selected).
 - A trip on a day without a status counts as Working.

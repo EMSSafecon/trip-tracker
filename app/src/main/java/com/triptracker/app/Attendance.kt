@@ -145,7 +145,7 @@ object Attendance {
     }
 
     private fun statusOn(c: Context, date: String) =
-        load(c).optJSONObject(who(c) + "|" + date)?.optString("status")
+        load(c).optJSONObject(who(c) + "|" + date)?.optString("status")?.ifBlank { null }
 
     /** Today's status of the logged-in person: Present, Late, Leave or null */
     fun today(c: Context): String? = statusOn(c, dayKey(System.currentTimeMillis()))
@@ -252,24 +252,38 @@ object Attendance {
         }
     }
 
-    /** 9:00 AM: only people who have not chosen today's status (and are not on a trip) get this. */
+    /**
+     * 9:00 AM, every working day: everyone who has not started work yet, i.e. no status chosen, or a
+     * status that needs a trip (Working ...) but no trip started. Not for Leave / WFH / Off, Sunday, holidays.
+     */
     fun remind(c: Context) {
         if (Api.configured && !Session.isLoggedIn(c)) return
         val now = System.currentTimeMillis()
-        if (isOff(now, Config.holidays(c)) || dayStatus(c) != null || TripStore.runningSince(c) != null) return
-        notify(c, "Choose today's status",
-            "Open the app and tap the status at the top: Working, Leave, WFH ... Working days start with START TRIP.")
+        if (isOff(now, Config.holidays(c)) || TripStore.runningSince(c) != null) return
+        if (today(c) != null) return                               // a trip was already done, or the day is decided
+        val chosen = dayStatus(c)
+        val rule = DayStatus.rule(c, chosen)
+        if (chosen != null && (rule == null || !rule.needsTrip)) return
+        val time = String.format(Locale.US, "%d:%02d", CUTOFF_HOUR, CUTOFF_MINUTE)
+        if (chosen == null) notify(c, "You have not started work today",
+            "Please set your status for today: Working, Leave, WFH or other. " +
+                "If you do not set a status or start a trip by $time AM, today will be marked as Leave.", pickStatus = true)
+        else notify(c, "You have not started work today",
+            "Your status is \"$chosen\", but no trip has been started. Tap START TRIP or change your status " +
+                "by $time AM, otherwise today will be marked as Leave.")
     }
 
     private const val NOTIF_ID = 3
 
     private fun notifyLeave(c: Context) {
         val time = String.format(Locale.US, "%d:%02d", CUTOFF_HOUR, CUTOFF_MINUTE)
+        val why = dayStatus(c)?.let { "your status is \"$it\"" } ?: "no status was chosen"
         notify(c, "You are marked on Leave today",
-            "No trip was started by $time AM and no status was chosen. If you are working, open the app and tap START TRIP.")
+            "No trip was started by $time AM and $why. If you are working, open the app and tap START TRIP.")
     }
 
-    private fun notify(c: Context, title: String, text: String) {
+    /** [pickStatus]: tapping the notification opens the list of statuses directly */
+    private fun notify(c: Context, title: String, text: String, pickStatus: Boolean = false) {
         val nm = c.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(
@@ -277,7 +291,8 @@ object Attendance {
             )
         }
         val open = PendingIntent.getActivity(
-            c, 0, Intent(c, MainActivity::class.java),
+            c, 0, Intent(c, MainActivity::class.java).putExtra("pickStatus", pickStatus)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         nm.notify(

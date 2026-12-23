@@ -114,12 +114,14 @@ class MainActivity : AppCompatActivity() {
         renderHistory()
         showRequestedTrip(intent)
         openFromNotification(intent)
+        askStatus(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         showRequestedTrip(intent)
         openFromNotification(intent)
+        askStatus(intent)
     }
 
     /** "See route on map" in the report */
@@ -182,6 +184,15 @@ class MainActivity : AppCompatActivity() {
         val open = i?.getStringExtra("open") ?: return
         i.removeExtra("open")
         if (open.isNotBlank()) startActivity(Intent(this, ReportActivity::class.java).putExtra("tab", open))
+    }
+
+    /** Tapped the 9:00 reminder: show the list of statuses, if today's is still not chosen */
+    private fun askStatus(i: Intent?) {
+        if (i?.getBooleanExtra("pickStatus", false) != true) return
+        i.removeExtra("pickStatus")
+        btn.post {
+            if (!isFinishing && !isDestroyed && !TripStore.tracking && Attendance.dayStatus(this) == null) pickStatus(startAfter = false)
+        }
     }
 
     private fun openLogin() {

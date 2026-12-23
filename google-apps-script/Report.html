@@ -513,7 +513,7 @@ function monthKm(email, date) {
 
 function table(x, note) {
   var row = function (a, b) { return '<tr><td>' + a + '</td><td>' + b + '</td></tr>'; };
-  return '<table class="tot">' +
+  return '<table class="tot">' + (x.showKm ? row('Distance (KM)', kms(x.km)) : '') +
     (x.daOnly ? '' : row('Travel fare (TA)' + (note ? ' <span class="mut">' + esc(note) + '</span>' : ''), x.noTA ? '<span class="mut">Not on HQ</span>' : rs(x.travelFare))) +
     (Number(x.publicTransport) ? row('Bus / train / auto', rs(x.publicTransport)) : '') +
     row('DA', x.da === null ? 'Not set' : rs(x.da)) +
@@ -1114,10 +1114,10 @@ function drawApprovals() {
       var who = people().filter(function (p) { return p.empCode === it.empCode; })[0];
       body = head + '<b class="amt">' + rs(it.grandTotal) + '</b></div><p style="margin-top:10px">' + esc(niceDate(it.date)) + ' &nbsp;' + tag(it.workingStatus || 'HQ') +
         (it.dayStatus ? ' <span class="mut">' + esc(it.dayStatus) + '</span>' : '') + '</p>' +
-        '<p class="mut">' + esc(it.travelMode || 'No travel') + (it.travelMode ? ', ' + kms(it.km) + (it.rate ? ' × ₹' + it.rate + '/km' : '') : '') + (it.places ? ' • ' + esc(it.places) : '') + '</p>' +
+        '<p class="mut">' + esc(it.travelMode || 'No travel') + (it.travelMode && it.rate ? ' • ₹' + it.rate + '/km' : '') + (it.places ? ' • ' + esc(it.places) : '') + '</p>' +
         (it.workingWithName ? '<p class="mut">🤝 Worked with ' + esc(it.workingWithName) + '</p>' : '');
       if (S.editing === n) body += editorHtml(it, n);
-      else body += table(Object.assign({ noTA: it.workingStatus === 'HQ' && !it.travelFare && !it.publicTransport && !TA_ON_HQ }, it)) +
+      else body += table(Object.assign({ showKm: !!it.travelMode, noTA: it.workingStatus === 'HQ' && !it.travelFare && !it.publicTransport && !TA_ON_HQ }, it)) +
         it.bills.map(function (b) { return '<p style="margin-top:8px">🧾 Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) + ' ' + (b.photo ? phBtn({ kind: 'bill', email: it.email, date: it.date, n: b.n }, 'View bill', it.name + ' • ' + niceDate(it.date) + ' • ' + rs(b.amt) + ' ' + (b.remark || '')) : '<span class="mut">(no photo)</span>') + '</p>'; }).join('') +
         editsHtml(it) +
         (/^https:\/\//.test(it.route || '') ? '<a class="btn sm" style="margin-top:10px" target="_blank" rel="noopener" href="' + esc(it.route) + '">📍 Route on Google Maps</a> ' : '') +
