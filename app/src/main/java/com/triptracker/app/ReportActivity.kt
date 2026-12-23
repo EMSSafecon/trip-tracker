@@ -39,7 +39,7 @@ class ReportActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
-        web.setBackgroundColor(0xFF0F172A.toInt())
+        web.setBackgroundColor(0xFFF4F7F6.toInt())
         setContentView(web)
         web.settings.javaScriptEnabled = true
         web.settings.allowFileAccess = false      // android_asset still works

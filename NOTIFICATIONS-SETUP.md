@@ -54,7 +54,7 @@ Push uses Google Firebase (free). It is done once, by the admin, on a computer. 
 
 ## Part F: Phone settings (needed for Realme, Oppo, Vivo, Xiaomi, Samsung)
 These phones stop background apps. Without this, the 9:00 / 9:30 notifications can be late or never come.
-On each phone: **Settings > Apps > Trip Tracker** and set:
+On each phone: **Settings > Apps > Wellcon Expense** and set:
 - **Notifications**: On (all categories on)
 - **Battery**: Unrestricted / Don't optimize / Allow background activity
 - **Auto launch / Autostart**: On
@@ -69,7 +69,7 @@ If notifications are off, the app shows a yellow bar at the top: tap it to turn 
 | Line | What to do if it shows ✗ |
 |---|---|
 | App was built without Firebase | Part B: add GOOGLE_SERVICES_JSON on GitHub, build again, install the new app |
-| Notifications are OFF for this app | Phone Settings ▸ Apps ▸ Trip Tracker ▸ Notifications ▸ On |
+| Notifications are OFF for this app | Phone Settings ▸ Apps ▸ Wellcon Expense ▸ Notifications ▸ On |
 | Server: FCM_SERVICE_ACCOUNT is missing | Part C, then Deploy ▸ Manage deployments ▸ Edit ▸ **New version** |
 | Firebase rejected the key | Paste the whole key file again in Part C (from `{` to `}`) |
 | Your approver has not opened the app with this Emp Code | The ASM must log in to the app once and enter **their own Emp Code** (the same code as in the ASM Code column of the Master). Or put the ASM's email in Master column I (Email) on the ASM's own row |

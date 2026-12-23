@@ -244,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                     val r = Api.call(JSONObject().put("action", "pushTest").put("token", token).put("push", push))
                     if (r.optBoolean("ok")) r.optString("report") else "✗ " + r.optString("error")
                 } catch (e: Exception) { "✗ " + (e.message ?: "No internet") }
-                val all = (if (on) "✓ App has notification permission\n" else "✗ Notifications are OFF for this app: allow them in phone Settings ▸ Apps ▸ Trip Tracker ▸ Notifications\n") + msg
+                val all = (if (on) "✓ App has notification permission\n" else "✗ Notifications are OFF for this app: allow them in phone Settings ▸ Apps ▸ Wellcon Expense ▸ Notifications\n") + msg
                 runOnUiThread { report(all) }
             }.start()
         }
@@ -308,7 +308,7 @@ class MainActivity : AppCompatActivity() {
     private fun updateButton() {
         btn.text = if (TripStore.tracking) "■ END TRIP" else "▶ START TRIP"
         btn.backgroundTintList = android.content.res.ColorStateList.valueOf(
-            if (TripStore.tracking) 0xFFDC2626.toInt() else 0xFF16A34A.toInt()
+            if (TripStore.tracking) 0xFFDC2626.toInt() else 0xFF008A63.toInt()
         )
     }
 
@@ -378,12 +378,12 @@ class MainActivity : AppCompatActivity() {
         }
         v.setOnClickListener { pickStatus(startAfter = false) }
         v.setTextColor(when {
-            st == "Leave" || st == "Off" -> 0xFFF87171.toInt()
-            ds == null && !TripStore.tracking -> 0xFF94A3B8.toInt()
-            TripStore.tracking || st == "Present" || ds != null -> 0xFF4ADE80.toInt()
-            st == "Late" -> 0xFFFBBF24.toInt()
-            st == "Leave" -> 0xFFF87171.toInt()
-            else -> 0xFF94A3B8.toInt()
+            st == "Leave" || st == "Off" -> 0xFFC62828.toInt()
+            ds == null && !TripStore.tracking -> 0xFF5B6865.toInt()
+            TripStore.tracking || st == "Present" || ds != null -> 0xFF00795A.toInt()
+            st == "Late" -> 0xFF945200.toInt()
+            st == "Leave" -> 0xFFC62828.toInt()
+            else -> 0xFF5B6865.toInt()
         })
     }
 
@@ -477,7 +477,7 @@ class MainActivity : AppCompatActivity() {
         if (line == null) {
             val pl = Polyline()
             pl.outlinePaint.strokeWidth = 12f
-            pl.outlinePaint.color = 0xFF38BDF8.toInt()
+            pl.outlinePaint.color = 0xFF00795A.toInt()
             map.overlays.add(pl)
             line = pl
         }
@@ -507,7 +507,7 @@ class MainActivity : AppCompatActivity() {
         if (arr.length() == 0) {
             val t = TextView(this)
             t.text = "No saved trips yet"
-            t.setTextColor(0xFF94A3B8.toInt())
+            t.setTextColor(0xFF5B6865.toInt())
             t.setPadding(28, 28, 28, 28)
             history.addView(t)
             return
@@ -529,7 +529,7 @@ class MainActivity : AppCompatActivity() {
                 txt += if (o.optBoolean("synced", false)) "\n☁ Uploaded to sheet" else "\n⏳ Waiting to upload"
             }
             tv.text = txt
-            tv.setTextColor(0xFFE2E8F0.toInt())
+            tv.setTextColor(0xFF0B0F0E.toInt())
             tv.textSize = 14.5f
             tv.setLineSpacing(4f, 1f)
             tv.setPadding(40, 30, 40, 30)
@@ -557,7 +557,7 @@ class MainActivity : AppCompatActivity() {
         if (geo.size >= 2) {
             val pl = Polyline()
             pl.outlinePaint.strokeWidth = 12f
-            pl.outlinePaint.color = 0xFF38BDF8.toInt()
+            pl.outlinePaint.color = 0xFF00795A.toInt()
             pl.setPoints(geo)
             map.overlays.add(pl)
             map.zoomToBoundingBox(pl.bounds, true, 60)

@@ -1,5 +1,5 @@
 /**
- * Trip Tracker — Google Sheet backend
+ * Wellcon Expense — Google Sheet backend
  *
  * Paste this whole file into Extensions > Apps Script of your Google Sheet,
  * then Deploy > New deployment > Web app (Execute as: Me, Who has access: Anyone).
@@ -34,7 +34,7 @@ var OTP_MINUTES = 10;          // OTP is valid for 10 minutes
 var OTP_RESEND_SECONDS = 60;   // wait before sending another OTP
 var MAX_OTP_TRIES = 5;
 var MAX_PIN_TRIES = 5;
-var APP_NAME = 'Trip Tracker';
+var APP_NAME = 'Wellcon Expense';
 
 var HEADERS = {
   Days: ['Date', 'Emp Code', 'Emp Name', 'Designation', 'HQ', 'Day Status', 'Working Status', 'Travel Mode', 'KM',
@@ -1329,7 +1329,7 @@ function exportSheet(req, s) {
   ensureSheets();
   var list = teamData(s.email, mon).sort(function (a, b) { return a.name.localeCompare(b.name); });
   var me = employee(s.email), admin = isAdmin(s.email);
-  var title = 'Trip Tracker Expenses ' + MONTHS[Number(mon.slice(5)) - 1] + ' ' + mon.slice(0, 4) +
+  var title = APP_NAME + ' ' + MONTHS[Number(mon.slice(5)) - 1] + ' ' + mon.slice(0, 4) +
               (admin ? '' : ' (' + ((me && me.name) || s.email) + ' team)');
   var props = PropertiesService.getScriptProperties(), pk = 'EXPORT_' + mon + '_' + s.email, file = null, book = null;
   var lock = LockService.getScriptLock();
@@ -1449,7 +1449,7 @@ function writeTab(book, name, rows, pos) {
   var sh = book.getSheetByName(name) || book.insertSheet(name, pos);
   sh.clearContents();
   sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
-  sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold').setBackground('#DBEAFE');
+  sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold').setBackground('#D9F3EA');
   sh.setFrozenRows(1);
   return sh;
 }
@@ -1487,7 +1487,7 @@ function pushTest(req, s) {
   }
   var sent = 0;
   if (cfg) {
-    sent = sendPushes([{ to: [s.email], who: s.email, title: 'Trip Tracker', body: 'Notifications are working ✓', open: 'cal' }]);
+    sent = sendPushes([{ to: [s.email], who: s.email, title: APP_NAME, body: 'Notifications are working ✓', open: 'cal' }]);
     lines.push(sent ? '✓ This phone: test sent (' + sent + ')' : '✗ This phone: ' + lastPushProblem());
   }
   var emp = employee(s.email);
@@ -1722,7 +1722,7 @@ function ensureSheets(force) {
     if (!sh) {
       sh = ss.insertSheet(name);
       sh.appendRow(HEADERS[name]);
-      sh.getRange(1, 1, 1, HEADERS[name].length).setFontWeight('bold').setBackground('#DBEAFE');
+      sh.getRange(1, 1, 1, HEADERS[name].length).setFontWeight('bold').setBackground('#D9F3EA');
       sh.setFrozenRows(1);
       if (name === 'Users' || name === 'Sessions') sh.hideSheet();
       if (name === 'Policy') sh.getRange(2, 1, DEFAULT_POLICY.length, DEFAULT_POLICY[0].length).setValues(DEFAULT_POLICY);
@@ -1775,7 +1775,7 @@ function migrateDays(ss, sh) {
     return v.map(function (x) { return typeof x === 'string' && /^[=+\-@]/.test(x) ? "'" + x : x; });
   });
   sh.clearContents();
-  sh.getRange(1, 1, 1, HEADERS.Days.length).setValues([HEADERS.Days]).setFontWeight('bold').setBackground('#DBEAFE');
+  sh.getRange(1, 1, 1, HEADERS.Days.length).setValues([HEADERS.Days]).setFontWeight('bold').setBackground('#D9F3EA');
   if (out.length) {
     sh.getRange(2, 1, out.length, HEADERS.Days.length).setValues(out);
     sh.getRange(2, D.date + 1, out.length, 1).setNumberFormat('dd-MM-yyyy');

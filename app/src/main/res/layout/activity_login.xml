@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0F172A"
+    android:background="#FFFFFF"
     android:fillViewport="true">
 
     <LinearLayout
@@ -12,13 +12,20 @@
         android:gravity="center_horizontal"
         android:padding="28dp">
 
+        <ImageView
+            android:layout_width="260dp"
+            android:layout_height="52dp"
+            android:layout_marginTop="40dp"
+            android:src="@drawable/wellcon_logo"
+            android:contentDescription="Wellcon Animal Health"/>
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="40dp"
-            android:text="Trip Tracker"
-            android:textColor="#38BDF8"
-            android:textSize="30sp"
+            android:layout_marginTop="20dp"
+            android:text="@string/app_name"
+            android:textColor="#0B0F0E"
+            android:textSize="26sp"
             android:textStyle="bold"/>
 
         <TextView
@@ -27,7 +34,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="28dp"
             android:text="Log in with your email"
-            android:textColor="#F1F5F9"
+            android:textColor="#0B0F0E"
             android:textSize="20sp"
             android:textStyle="bold"
             android:gravity="center"/>
@@ -38,7 +45,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="We will send a 6-digit code to your email."
-            android:textColor="#94A3B8"
+            android:textColor="#5B6865"
             android:textSize="15sp"
             android:gravity="center"/>
 
@@ -50,9 +57,9 @@
             android:layout_marginTop="28dp"
             android:hint="Email address"
             android:inputType="textEmailAddress"
-            android:textColor="#F1F5F9"
-            android:textColorHint="#64748B"
-            android:backgroundTint="#38BDF8"
+            android:textColor="#0B0F0E"
+            android:textColorHint="#6B7976"
+            android:backgroundTint="#00795A"
             android:padding="14dp"/>
 
         <!-- Step 2: OTP -->
@@ -67,9 +74,9 @@
             android:textSize="24sp"
             android:letterSpacing="0.3"
             android:gravity="center"
-            android:textColor="#F1F5F9"
-            android:textColorHint="#64748B"
-            android:backgroundTint="#38BDF8"
+            android:textColor="#0B0F0E"
+            android:textColorHint="#6B7976"
+            android:backgroundTint="#00795A"
             android:padding="14dp"
             android:visibility="gone"/>
 
@@ -85,9 +92,9 @@
             android:textSize="24sp"
             android:letterSpacing="0.5"
             android:gravity="center"
-            android:textColor="#F1F5F9"
-            android:textColorHint="#64748B"
-            android:backgroundTint="#38BDF8"
+            android:textColor="#0B0F0E"
+            android:textColorHint="#6B7976"
+            android:backgroundTint="#00795A"
             android:padding="14dp"
             android:visibility="gone"/>
 
@@ -102,9 +109,9 @@
             android:textSize="24sp"
             android:letterSpacing="0.5"
             android:gravity="center"
-            android:textColor="#F1F5F9"
-            android:textColorHint="#64748B"
-            android:backgroundTint="#38BDF8"
+            android:textColor="#0B0F0E"
+            android:textColorHint="#6B7976"
+            android:backgroundTint="#00795A"
             android:padding="14dp"
             android:visibility="gone"/>
 
@@ -113,7 +120,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:textColor="#F87171"
+            android:textColor="#C62828"
             android:textSize="14sp"
             android:gravity="center"
             android:visibility="gone"/>
@@ -139,7 +146,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:padding="8dp"
-            android:textColor="#38BDF8"
+            android:textColor="#00795A"
             android:textSize="15sp"
             android:visibility="gone"/>
 
@@ -149,7 +156,7 @@
             android:layout_height="wrap_content"
             android:padding="8dp"
             android:text="← Use a different email"
-            android:textColor="#94A3B8"
+            android:textColor="#5B6865"
             android:textSize="14sp"
             android:visibility="gone"/>
     </LinearLayout>

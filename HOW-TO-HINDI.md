@@ -1,4 +1,4 @@
-# Trip Tracker — Android App (Google Timeline jaisa)
+# Wellcon Expense — Android App (Google Timeline jaisa)
 
 Background me location capture karti hai — screen band ho ya app minimize ho, phir bhi.
 Start/End time, poora rasta map par, total km, **kahan kahan ruke aur kitni der** — sab milta hai.
@@ -74,7 +74,7 @@ Iske baad **kabhi uninstall nahi karna**.
 5. Purani trip par tap → rasta, Start/End, aur har Stop ka marker (marker par tap = time).
 
 ### Zaroori setting (warna Android app ko so-ne ke baad band kar deta hai)
-**Settings > Apps > Trip Tracker > Battery > Unrestricted**.
+**Settings > Apps > Wellcon Expense > Battery > Unrestricted**.
 (Xiaomi/Oppo/Vivo/Samsung me "Autostart" bhi on kar dein.)
 
 ---

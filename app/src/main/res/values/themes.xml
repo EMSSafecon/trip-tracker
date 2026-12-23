@@ -1,3 +1,17 @@
 <resources>
-    <style name="Theme.TripTracker" parent="Theme.Material3.DayNight.NoActionBar"/>
+    <!-- Wellcon colours: white, black and green (always light, like the logo) -->
+    <style name="Theme.TripTracker" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/brand</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="colorPrimaryContainer">#D9F3EA</item>
+        <item name="colorOnPrimaryContainer">#00382A</item>
+        <item name="colorSecondary">@color/brand</item>
+        <item name="colorSecondaryContainer">#D9F3EA</item>
+        <item name="colorSurface">#FFFFFF</item>
+        <item name="colorOnSurface">#0B0F0E</item>
+        <item name="colorSurfaceContainerHigh">#FFFFFF</item>
+        <item name="android:colorBackground">#FFFFFF</item>
+        <item name="android:statusBarColor">#FFFFFF</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

@@ -74,7 +74,7 @@ object Push {
                 .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setSmallIcon(R.drawable.ic_launcher)
+                .setSmallIcon(R.drawable.ic_notification).setColor(0xFF00795A.toInt())
                 .setContentIntent(tap)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
@@ -90,6 +90,6 @@ class PushService : FirebaseMessagingService() {
 
     override fun onMessageReceived(m: RemoteMessage) {
         val d = m.data
-        Push.show(applicationContext, d["title"] ?: "Trip Tracker", d["body"] ?: "", d["open"] ?: "")
+        Push.show(applicationContext, d["title"] ?: "Wellcon Expense", d["body"] ?: "", d["open"] ?: "")
     }
 }

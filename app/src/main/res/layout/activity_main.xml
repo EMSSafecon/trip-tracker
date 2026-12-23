@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#0F172A">
+    android:background="#F4F7F6">
 
     <!-- Top bar -->
     <LinearLayout
@@ -12,13 +12,15 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:gravity="center_vertical"
+        android:background="#FFFFFF"
+        android:layout_marginBottom="10dp"
         android:paddingHorizontal="16dp"
-        android:paddingTop="14dp"
-        android:paddingBottom="10dp">
+        android:paddingTop="12dp"
+        android:paddingBottom="12dp">
         <ImageView
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:src="@drawable/ic_launcher"
+            android:layout_width="54dp"
+            android:layout_height="32dp"
+            android:src="@drawable/wellcon_mark"
             android:contentDescription="@null"/>
         <LinearLayout
             android:layout_width="0dp"
@@ -29,8 +31,8 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Trip Tracker"
-                android:textColor="#F1F5F9"
+                android:text="@string/app_name"
+                android:textColor="#0B0F0E"
                 android:textSize="19sp"
                 android:textStyle="bold"/>
             <TextView
@@ -39,7 +41,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="24dp"
                 android:gravity="center_vertical"
-                android:textColor="#94A3B8"
+                android:textColor="#5B6865"
                 android:textSize="12.5sp"
                 android:maxLines="1"
                 android:ellipsize="middle"/>
@@ -51,7 +53,7 @@
             android:background="@drawable/chip_bg"
             android:paddingHorizontal="12dp"
             android:paddingVertical="6dp"
-            android:textColor="#F1F5F9"
+            android:textColor="#0B0F0E"
             android:textSize="12.5sp"
             android:textStyle="bold"
             android:visibility="gone"/>
@@ -68,7 +70,7 @@
         android:paddingHorizontal="14dp"
         android:paddingVertical="10dp"
         android:text="🔕  Notifications are off. Tap here to turn them on."
-        android:textColor="#FBBF24"
+        android:textColor="#945200"
         android:textSize="14sp"
         android:visibility="gone"/>
 
@@ -107,8 +109,8 @@
             android:layout_gravity="top|end"
             android:layout_margin="8dp"
             android:text="✕  Close map"
-            android:textColor="#F1F5F9"
-            app:backgroundTint="#CC0F172A"
+            android:textColor="#FFFFFF"
+            app:backgroundTint="#CC0B0F0E"
             app:cornerRadius="24dp"
             android:visibility="gone"/>
     </com.google.android.material.card.MaterialCardView>
@@ -132,7 +134,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="DISTANCE"
-                android:textColor="#94A3B8"
+                android:textColor="#5B6865"
                 android:textSize="11sp"
                 android:letterSpacing="0.1"/>
             <TextView
@@ -140,7 +142,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="0.00 km"
-                android:textColor="#38BDF8"
+                android:textColor="#00795A"
                 android:textSize="24sp"
                 android:textStyle="bold"/>
         </LinearLayout>
@@ -156,7 +158,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="TIME"
-                android:textColor="#94A3B8"
+                android:textColor="#5B6865"
                 android:textSize="11sp"
                 android:letterSpacing="0.1"/>
             <TextView
@@ -164,7 +166,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="00:00:00"
-                android:textColor="#F1F5F9"
+                android:textColor="#0B0F0E"
                 android:textSize="24sp"
                 android:textStyle="bold"
                 android:fontFeatureSettings="tnum"/>
@@ -180,7 +182,7 @@
         android:background="@drawable/pill_bg"
         android:paddingHorizontal="14dp"
         android:paddingVertical="8dp"
-        android:textColor="#FBBF24"
+        android:textColor="#945200"
         android:textSize="14sp"
         android:gravity="center"
         android:visibility="gone"/>
@@ -195,7 +197,7 @@
         android:textSize="18sp"
         android:textStyle="bold"
         android:textColor="#FFFFFF"
-        app:backgroundTint="#16A34A"
+        app:backgroundTint="#008A63"
         app:cornerRadius="18dp"/>
 
     <LinearLayout
@@ -210,9 +212,9 @@
             android:layout_weight="1.3"
             android:layout_marginHorizontal="4dp"
             android:text="📊 Report &amp; Expense"
-            android:textColor="#082F49"
+            android:textColor="#FFFFFF"
             android:textStyle="bold"
-            app:backgroundTint="#38BDF8"
+            app:backgroundTint="#0B0F0E"
             app:cornerRadius="14dp"/>
         <com.google.android.material.button.MaterialButton
             android:id="@+id/bg"
@@ -222,8 +224,8 @@
             android:layout_weight="1"
             android:layout_marginHorizontal="4dp"
             android:text="📍 Location"
-            android:textColor="#CBD5E1"
-            app:strokeColor="#475569"
+            android:textColor="#0B0F0E"
+            app:strokeColor="#B9C6C1"
             app:cornerRadius="14dp"/>
     </LinearLayout>
 
@@ -239,7 +241,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:text="Past trips"
-            android:textColor="#F1F5F9"
+            android:textColor="#0B0F0E"
             android:textStyle="bold"
             android:textSize="16sp"
             android:paddingVertical="10dp"/>
@@ -250,7 +252,7 @@
             android:minHeight="44dp"
             android:gravity="center_vertical"
             android:text="v1  •  Update check"
-            android:textColor="#38BDF8"
+            android:textColor="#00795A"
             android:textSize="13sp"
             android:padding="8dp"/>
     </LinearLayout>

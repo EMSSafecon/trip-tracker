@@ -1,4 +1,4 @@
-# Trip Tracker — Android App (like Google Timeline)
+# Wellcon Expense — Android App (like Google Timeline)
 
 Records your location in the background — even with the screen off or the app minimized.
 Shows start/end time, the full route on a map, total km, and **where you stopped and for how long**.
@@ -119,7 +119,7 @@ This keeps the same URL, so the app does not need changes.
 5. Tap a past trip → route, Start/End, and a marker for each stop (tap a marker for times).
 
 ### Important phone setting (otherwise Android may kill the app)
-**Settings > Apps > Trip Tracker > Battery > Unrestricted**.
+**Settings > Apps > Wellcon Expense > Battery > Unrestricted**.
 (On Xiaomi/Oppo/Vivo/Samsung also turn on "Autostart".)
 
 ---
