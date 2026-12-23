@@ -131,6 +131,11 @@ table.grid{width:100%;border-collapse:separate;border-spacing:0;font-size:13.5px
 .grid .who b{display:block}.grid .who span{color:var(--mut);font-size:12px}
 .grid .z,.z{color:#475569}
 .links{display:flex;flex-wrap:wrap;gap:10px;margin:-2px 0 12px}
+.row3{display:flex;gap:8px;flex-wrap:wrap}.row3 .btn{flex:1 1 120px;margin:0}
+.lock{background:#0B1222;border:1px dashed #334155;border-radius:10px;padding:10px 12px;margin-top:6px}
+.bill.del{opacity:.55}.bill .row .phb{margin-left:auto}.bill .row .btn.sm{width:auto;margin:0}
+.lbi{touch-action:none;overflow:hidden;cursor:grab;user-select:none}.lbi img{will-change:transform;-webkit-user-drag:none;user-select:none}
+.zoomc{display:flex;gap:6px;align-items:center}.zoomc .btn{min-width:44px}
 .phb{background:#0C4A6E;border:0;color:var(--blue);border-radius:7px;padding:2px 9px;font-size:12px;font-weight:600;min-height:26px}
 .bl{display:block;margin-bottom:4px}
 .plist{display:grid;gap:8px}
@@ -153,7 +158,7 @@ button.gc:hover{border-color:var(--blue)}
 #lb{position:fixed;inset:0;z-index:50;background:rgba(2,6,23,.985);display:flex;flex-direction:column}
 .lbt{display:flex;gap:12px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}.lbt span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 .lbi{flex:1;display:flex;align-items:center;justify-content:center;overflow:auto;padding:12px}.lbi img{max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;background:#fff}
-.lbb{display:flex;gap:10px;justify-content:center;padding:12px;border-top:1px solid var(--line)}.lbb .btn{margin:0}
+.lbb{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding:10px 12px;border-top:1px solid var(--line)}.lbb .btn{margin:0;width:auto;white-space:nowrap;padding:0 12px}
 .tabs{overflow-x:auto}.tabs button{flex:1 0 auto;padding:0 12px;white-space:nowrap}.tabs i{font-style:normal}
 .tabs .brand{display:none}
 @media(min-width:1000px){
@@ -520,11 +525,12 @@ function table(x, note) {
 function formFrom(x, d) {
   var p = profile() || {}, pol = p.policy || {};
   if (!x) return { ws: d.auto, mode: MODES.indexOf(p.travelMode) >= 0 ? p.travelMode : '', pt: '', meeting: false,
-    night: overnight(d), hotel: false, asm: false, rsm: false, bills: [] };
+    night: overnight(d), hotel: false, 'with': [], bills: [] };
   var w = x.workingWithName || '';
+  var codes = x.withCodes && x.withCodes.length ? x.withCodes.slice()
+    : (p.withList || []).filter(function (o) { return o.name && w.indexOf(o.name) >= 0; }).map(function (o) { return o.code; });
   return { ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meeting: x.meetingAllow > 0, night: x.nightTravel > 0,
-    hotel: x.workingStatus === 'OS' && has(pol.food) && x.da === Number(pol.food),
-    asm: !!p.asmName && w.indexOf(p.asmName) >= 0, rsm: !!p.rsmName && w.indexOf(p.rsmName) >= 0,
+    hotel: x.workingStatus === 'OS' && has(pol.food) && x.da === Number(pol.food), 'with': codes,
     bills: x.bills.map(function (b) { return { amt: b.amt, remark: b.remark, keep: b.photo ? b.n : 0 }; }) };
 }
 
@@ -533,7 +539,7 @@ function drawExpense(d) {
   var locked = x && (!x.fromApp || x.state === 'Approved');
   if (x && (!own || locked || !F)) {
     var changed = x.fromApp && d.trips.length && Math.abs(x.km - d.km) > 0.05;
-    box.innerHTML = '<section class="card"><h2>Expense ' + stateTag(x.state) + '</h2>' +
+    box.innerHTML = '<section class="card"><h2>Expense ' + (x.saving ? '<span class="tag Pending">Saving…</span>' : stateTag(x.state)) + '</h2>' +
       (x.state === 'Submitted' && x.approver ? '<p class="mut" style="margin:-4px 0 8px">Waiting for ' + esc(x.approver) + '</p>' : '') +
       (x.decided ? '<div class="msg ' + (x.decided.action === 'Rejected' ? 'bad' : 'ok') + '" style="margin-bottom:10px">' + esc(x.decided.action) + ' by ' + esc(x.decided.by) +
         (x.decided.at ? ' on ' + esc(x.decided.at) : '') + (x.decided.remark ? ': ' + esc(x.decided.remark) : '') + '</div>' : '') + '<p>' + tag(x.workingStatus || 'HQ') + ' ' + esc(x.travelMode) + ', ' + kms(x.km) +
@@ -542,11 +548,18 @@ function drawExpense(d) {
       table(Object.assign({ noTA: x.workingStatus === 'HQ' && !x.travelFare && !x.publicTransport && !TA_ON_HQ }, x)) +
       x.bills.map(function (b) { return '<p style="margin-top:8px">🧾 Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) +
         (b.photo ? ' ' + phBtn({ kind: 'bill', email: d.email, date: d.date, n: b.n }, 'View', 'Bill ' + b.n + ': ' + rs(b.amt) + ' ' + (b.remark || '')) : '') + '</p>'; }).join('') +
+      editsHtml(x) +
       (changed ? '<div class="msg" style="margin-top:12px">The km changed after saving (now ' + kms(d.km) + '). Please save the expense again.</div>' : '') +
-      (own && !locked ? '<button class="btn" data-a="edit">✏️ ' + (x.state === 'Rejected' ? 'Correct and submit again' : 'Change expense') + '</button>' : '') + '</section>';
+      (own && !locked && !x.saving ? '<button class="btn" data-a="edit">✏️ ' + (x.state === 'Rejected' ? 'Correct and submit again' : 'Change expense') + '</button>' : '') + '</section>';
     return;
   }
   var daOnly = !!(d.rule && d.rule.expense === 'DA HQ' && !d.trips.length);
+  var by = own && R && R.claimedBy && R.claimedBy[d.date];
+  if (by && (!x || x.state === 'Rejected')) {
+    box.innerHTML = '<section class="card"><h2>🤝 Already claimed</h2><p>This day is already claimed by <b>' + esc(by) + '</b>.</p>' +
+      '<p class="mut" style="margin-top:6px">You worked together, so only one of you can claim ' + esc(niceDate(d.date)) + '.</p></section>';
+    return;
+  }
   if (own && !x && d.rule && d.rule.expense === 'None') { box.innerHTML = '<p class="mut">There is no expense for ' + esc(d.ds) + '.</p>'; return; }
   if (!own || (!d.trips.length && !daOnly)) { if (d.trips.length) box.innerHTML = '<p class="mut">Expense not filled yet.</p>'; return; }
   if (S.loading) { box.innerHTML = '<p class="mut" role="status">Loading…</p>'; return; }
@@ -593,9 +606,7 @@ function drawExpense(d) {
       tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) +
       tog('night', '🌙', 'Night travel (overnight journey)', rs(pol.night), overnight(d) ? 'Selected because the trip ran into the night' : '') +
       (F.ws === 'OS' && has(pol.food) ? tog('hotel', '🏨', 'Hotel booked by Travel Desk', 'DA ' + rs(pol.food), 'Then only the Food Allowance is paid') : '') + '</div>' +
-    (p.asmName || p.rsmName ? '<span class="lab" style="margin-top:16px">Working with</span><div class="chips">' +
-      chip('with', 'none', !F.asm && !F.rsm, '🙋 Alone') + (p.asmName ? chip('with', 'asm', F.asm, 'ASM<small>' + esc(p.asmName) + '</small>') : '') +
-      (p.rsmName ? chip('with', 'rsm', F.rsm, 'RSM<small>' + esc(p.rsmName) + '</small>') : '') + '</div>' : '') +
+    withHtml(p, chip) +
     F.bills.map(function (b, i) {
       return '<div class="bill"><div class="row"><b>🧾 Bill ' + (i + 1) + '</b><button class="ic" data-a="delbill" data-i="' + i + '" aria-label="Remove bill ' + (i + 1) + '">✕</button></div>' +
         '<div class="row"><input type="number" inputmode="decimal" min="0" step="0.01" placeholder="Amount ₹" aria-label="Bill amount" data-b="' + i + '" data-f="amt" value="' + esc(b.amt) + '">' +
@@ -605,6 +616,30 @@ function drawExpense(d) {
     '<div id="totals"></div><div id="fmsg"></div><button class="btn p" data-a="save" id="save">✓ Submit for approval</button>' +
     (profile().approver ? '<p class="mut" style="text-align:center;margin-top:8px">Goes to ' + esc(profile().approver) + '</p>' : '') + '</section>';
   totals(d);
+}
+
+/** Working with: Alone, own ASM / RSM, and (for ASM / RSM) any member of the team */
+function withHtml(p, chip) {
+  var wl = p.withList || [], seniors = wl.filter(function (o) { return o.senior; }), team = wl.filter(function (o) { return !o.senior; });
+  if (!wl.length) return '';
+  var picked = team.filter(function (t) { return F['with'].indexOf(t.code) >= 0; });
+  return '<span class="lab" style="margin-top:16px">Working with</span><div class="chips">' +
+    chip('with', 'none', !F['with'].length, '🙋 Alone') +
+    seniors.map(function (o) { return chip('with', o.code, F['with'].indexOf(o.code) >= 0, esc(o.role) + '<small>' + esc(o.name) + '</small>'); }).join('') +
+    picked.map(function (t) { return chip('with', t.code, true, esc(t.role || 'Team') + ' ✕<small>' + esc(t.name) + '</small>'); }).join('') + '</div>' +
+    (team.length > picked.length ? '<label class="fld" style="margin-top:8px"><span>Worked with someone from your team?</span><select id="wsel"><option value="">+ Add team member…</option>' +
+      team.filter(function (t) { return F['with'].indexOf(t.code) < 0; }).map(function (t) {
+        return '<option value="' + esc(t.code) + '">' + esc(t.name + ' • ' + (t.role || '') + ' • ' + t.code) + '</option>'; }).join('') + '</select></label>' : '') +
+    (F['with'].length ? '<p class="mut" style="margin-top:6px">When you work together, only one of you can claim this day.</p>' : '');
+}
+
+/** Changes made by the approver */
+function editsHtml(x) {
+  return (x.edits || []).map(function (e) {
+    var t = new Date(e.at);
+    return '<div class="msg" style="margin-top:8px">✏️ Changed by <b>' + esc(e.by) + '</b> on ' + t.getDate() + ' ' + MON[t.getMonth()].slice(0, 3) + ': ' + esc(e.what) +
+      (e.from ? ' <span class="mut">(was ' + rs(e.from) + ')</span>' : '') + '</div>';
+  }).join('');
 }
 
 function totals(d) {
@@ -631,16 +666,32 @@ function save(btn) {
   if (/^Car/.test(F.mode) && carLeft(d) <= 0) return say('Not eligible for car on this date. Send a car request first, or choose another travel mode');
   if (F.mode === 'Public Transport' && ta && !(Number(F.pt) > 0)) return say('Enter the bus / train / auto fare');
   if (F.bills.some(function (b) { return !(Number(b.amt) > 0); })) return say('Enter the amount of every bill, or remove the bill');
-  btn.disabled = true; btn.textContent = 'Submitting…';
-  call('saveExpense', { date: d.date, workingStatus: F.ws, travelMode: F.mode, publicTransport: F.mode === 'Public Transport' && ta ? F.pt : '',
-    meeting: !!F.meeting, night: !!F.night, hotelByDesk: !!(F.hotel && F.ws === 'OS'), withAsm: !!F.asm, withRsm: !!F.rsm,
-    bills: F.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
-    if (!r.ok) { btn.disabled = false; btn.textContent = '✓ Submit for approval'; return say(r.error); }
-    var x = r.expense;
-    if (R.profile && F.mode) R.profile.travelMode = F.mode;   // remembered for the next day
+  // Show it as saved at once (worked out here with the same rules as the server); the server answer replaces it.
+  var pol = polOf(), wl = profile().withList || [], keepF = F, mine = me();
+  var c = calcExpense({ km: F.daOnly ? 0 : d.km, travelMode: F.mode, workingStatus: F.ws, meeting: F.meeting, night: F.night,
+    hotelByDesk: F.hotel && F.ws === 'OS', publicTransport: F.pt, bills: F.bills }, pol);
+  var prev = R.expenses.filter(function (e) { return e.email === mine && e.date === d.date; })[0];
+  var local = { id: mine + '|' + d.date, email: mine, date: d.date, fromApp: true, workingStatus: F.ws, travelMode: F.mode,
+    km: F.daOnly ? 0 : Math.round(d.km), rate: c.travelFare ? farePerKm(pol, F.mode) : 0, travelFare: c.travelFare,
+    publicTransport: c.publicTransport, da: c.da || 0, meetingAllow: c.meetingAllow, nightTravel: c.nightTravel, billsTotal: c.billsTotal,
+    grandTotal: c.grandTotal, bills: F.bills.map(function (b, i) { return { n: i + 1, amt: Number(b.amt), remark: b.remark, photo: '' }; }),
+    workingWithName: wl.filter(function (o) { return F['with'].indexOf(o.code) >= 0; }).map(function (o) { return o.name; }).join(', '),
+    withCodes: F['with'].slice(), edits: [], state: 'Submitted', approver: profile().approver, saving: true };
+  var swap = function (x) { R.expenses = R.expenses.filter(function (e) { return !(e.email === mine && e.date === d.date); }).concat(x ? [x] : []); };
+  swap(local); F = null; drawDay(); scrollTo(0, 0);
+  call('saveExpense', { date: d.date, workingStatus: keepF.ws, travelMode: keepF.mode, publicTransport: keepF.mode === 'Public Transport' && ta ? keepF.pt : '',
+    meeting: !!keepF.meeting, night: !!keepF.night, hotelByDesk: !!(keepF.hotel && keepF.ws === 'OS'), 'with': keepF['with'],
+    bills: keepF.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
+    var here = S.open && S.open.date === d.date && S.open.email === mine;
+    if (!r.ok) {
+      swap(prev); F = keepF;
+      if (here) { drawDay(); say(r.error); } else { draw(); alertMsg(niceDate(d.date) + ': not saved. ' + r.error); }
+      return;
+    }
+    if (R.profile && keepF.mode) R.profile.travelMode = keepF.mode;   // remembered for the next day
     if (r.car) R.car = r.car;
-    R.expenses = R.expenses.filter(function (e) { return !(e.email === x.email && e.date === x.date); }).concat([x]);
-    F = null; putCache(); drawDay(); scrollTo(0, 0);
+    swap(r.expense); putCache();
+    if (here && !F) drawDay(); else if (!S.open) draw();
   });
 }
 
@@ -726,6 +777,7 @@ function teamLoad(email) {
     if (monthKey() !== mon || (T.person || '') !== want) return;
     if (!r.ok) { T.err = r.error; return draw(); }
     T.err = ''; T.data = r; if (want) T.days = r.days;
+    if (!want) try { store && store.setItem('team_' + mon, JSON.stringify(r)); } catch (e) {}
     draw();
   });
 }
@@ -736,6 +788,7 @@ function docsLoad() {
     T.docsBusy = false;
     if (monthKey() !== mon) return;
     T.docs = r.ok ? r : { error: r.error || 'Could not load', bills: [], rc: [], cars: [] };
+    if (r.ok) try { store && store.setItem('docs_' + mon, JSON.stringify(r)); } catch (e) {}
     draw();
   });
 }
@@ -744,7 +797,7 @@ function num1(v) { return Number(v) ? Math.round(Number(v)).toLocaleString('en-I
 function initials(n) { return esc((n || '?').split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()); }
 function monthBar() {
   return '<div class="bar"><button class="ic" data-a="prev" aria-label="Previous month">‹</button><b>' + MON[S.m] + ' ' + S.y +
-    '</b><button class="ic" data-a="next" aria-label="Next month"' + (S.y === now.getFullYear() && S.m === now.getMonth() ? ' disabled style="opacity:.35"' : '') + '>›</button></div>';
+    ((T.busy || T.docsBusy) ? ' <small class="mut" role="status">updating…</small>' : '') + '</b><button class="ic" data-a="next" aria-label="Next month"' + (S.y === now.getFullYear() && S.m === now.getMonth() ? ' disabled style="opacity:.35"' : '') + '>›</button></div>';
 }
 function exportBox() {
   if (!T.exp) return '';
@@ -785,6 +838,7 @@ function drawTeam() {
   if (T.person) return drawPerson();
   var h = tabs() + '<div class="page">' + monthBar();
   if (!T.data || T.data.month !== monthKey()) {
+    try { var tc = store && JSON.parse(store.getItem('team_' + monthKey()) || 'null'); if (tc) { T.data = tc; if (!T.busy) teamLoad(''); return drawTeam(); } } catch (e) {}
     if (!T.busy) teamLoad('');
     $('main').innerHTML = h + (T.err ? '<div class="msg bad">' + esc(T.err) + '</div>' : skeleton()) + '</div>';
     return;
@@ -863,6 +917,7 @@ function drawPerson() {
     if (!x) return n;
     if (x.publicTransport) n.push('🚌 Bus / train ' + rs(x.publicTransport));
     if (x.workingWithName) n.push('🤝 ' + esc(x.workingWithName));
+    (x.edits || []).forEach(function (e) { n.push('✏️ ' + esc(e.by) + ': ' + esc(e.what)); });
     if (x.decided) n.push(esc(x.decided.action) + ' by ' + esc(x.decided.by) + (x.decided.remark ? ': ' + esc(x.decided.remark) : ''));
     else if (x.approver) n.push('With ' + esc(x.approver));
     return n;
@@ -902,6 +957,7 @@ function drawDocs() {
   $('title').textContent = 'Bills & RC';
   var h = tabs() + '<div class="page">' + monthBar();
   if (!T.docs || (T.docs.month && T.docs.month !== monthKey())) {
+    try { var dc = store && JSON.parse(store.getItem('docs_' + monthKey()) || 'null'); if (dc) { T.docs = dc; if (!T.docsBusy) docsLoad(); return drawDocs(); } } catch (e) {}
     if (!T.docsBusy) docsLoad();
     $('main').innerHTML = h + skeleton() + '</div>';
     return;
@@ -976,15 +1032,65 @@ function paintViewer() {
   var it = LB.list[LB.i], k = it.q;
   box.hidden = false; document.body.style.overflow = 'hidden';
   box.innerHTML = '<div class="lbt"><span>' + esc(it.c) + '</span><span class="mut">' + (LB.i + 1) + ' / ' + LB.list.length + '</span><button class="ic" data-l="close" aria-label="Close">✕</button></div>' +
-    '<div class="lbi">' + (PH['f' + k] ? (PH['f' + k].data ? '<img alt="' + esc(it.c) + '" src="' + esc(PH['f' + k].data) + '">' : '<p class="mut">' + esc(PH['f' + k].error || 'Preview not available') + '</p>') : '<p class="mut" role="status">Loading the picture…</p>') + '</div>' +
+    '<div class="lbi" id="lbi">' + (PH['f' + k] ? (PH['f' + k].data ? '<img id="lbimg" draggable="false" alt="' + esc(it.c) + '" src="' + esc(PH['f' + k].data) + '">' : '<p class="mut">' + esc(PH['f' + k].error || 'Preview not available') + '</p>') : '<p class="mut" role="status">Loading the picture…</p>') + '</div>' +
     '<div class="lbb"><button class="btn sm" data-l="prev"' + (LB.i ? '' : ' disabled') + '>‹ Previous</button>' +
+    '<span class="zoomc"><button class="btn sm" data-l="zout" aria-label="Zoom out">−</button><button class="btn sm" data-l="zreset" id="zl" aria-label="Fit to screen">100%</button><button class="btn sm" data-l="zin" aria-label="Zoom in">+</button></span>' +
     (PH['f' + k] && /^https:\/\//.test(PH['f' + k].url || '') ? '<a class="btn sm" target="_blank" rel="noopener" href="' + esc(PH['f' + k].url) + '">Open in Drive</a>' : '') +
     '<button class="btn sm" data-l="next"' + (LB.i < LB.list.length - 1 ? '' : ' disabled') + '>Next ›</button></div>';
   box.querySelector('[data-l=close]').focus();
+  if (LB.zi !== LB.i) { LB.zi = LB.i; Zm = { s: 1, x: 0, y: 0 }; }
+  bindZoom();
   if (!PH['f' + k]) call('photo', Object.assign(JSON.parse(k), { size: 'full' }), function (r) {
     PH['f' + k] = r.ok ? r : { error: r.error };
     if (LB && LB.list[LB.i].q === k) paintViewer();
   });
+}
+/** Pinch with two fingers or the mouse wheel to zoom, drag to move, double tap to zoom in / back */
+var Zm = { s: 1, x: 0, y: 0 };
+function zoomApply() {
+  var img = $('lbimg'); if (!img) return;
+  img.style.transform = 'translate(' + Zm.x + 'px,' + Zm.y + 'px) scale(' + Zm.s + ')';
+  if ($('zl')) $('zl').textContent = Math.round(Zm.s * 100) + '%';
+}
+function zoomAt(ns, px, py) {
+  var box = $('lbi'); if (!box) return;
+  ns = Math.max(1, Math.min(8, ns));
+  var r = box.getBoundingClientRect();
+  if (px === undefined) { px = r.left + r.width / 2; py = r.top + r.height / 2; }
+  var cx = r.left + r.width / 2, cy = r.top + r.height / 2, k = ns / Zm.s;
+  Zm.x = (px - cx) - k * ((px - cx) - Zm.x); Zm.y = (py - cy) - k * ((py - cy) - Zm.y); Zm.s = ns;
+  if (ns === 1) Zm.x = Zm.y = 0;
+  zoomApply();
+}
+function bindZoom() {
+  var box = $('lbi'); if (!box || !$('lbimg')) return;
+  var P = {}, pinch = 0, moved = false, lastTap = 0;
+  zoomApply();
+  box.addEventListener('pointerdown', function (e) {
+    try { box.setPointerCapture(e.pointerId); } catch (x) {}
+    P[e.pointerId] = { x: e.clientX, y: e.clientY }; pinch = 0; moved = false;
+  });
+  box.addEventListener('pointermove', function (e) {
+    var prev = P[e.pointerId]; if (!prev) return;
+    P[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var ids = Object.keys(P);
+    if (ids.length >= 2) {
+      var a = P[ids[0]], b = P[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch) zoomAt(Zm.s * d / pinch, (a.x + b.x) / 2, (a.y + b.y) / 2);
+      pinch = d; moved = true;
+    } else if (Zm.s > 1) {
+      Zm.x += e.clientX - prev.x; Zm.y += e.clientY - prev.y; zoomApply();
+      if (Math.abs(e.clientX - prev.x) + Math.abs(e.clientY - prev.y) > 2) moved = true;
+    }
+  });
+  var up = function (e) {
+    var was = P[e.pointerId]; delete P[e.pointerId]; pinch = 0;
+    if (!was || moved || Object.keys(P).length) return;
+    var t = Date.now();
+    if (t - lastTap < 320) { zoomAt(Zm.s > 1 ? 1 : 2.5, e.clientX, e.clientY); lastTap = 0; } else lastTap = t;
+  };
+  box.addEventListener('pointerup', up); box.addEventListener('pointercancel', function (e) { delete P[e.pointerId]; pinch = 0; });
+  box.addEventListener('wheel', function (e) { e.preventDefault(); zoomAt(Zm.s * (e.deltaY < 0 ? 1.25 : 0.8), e.clientX, e.clientY); }, { passive: false });
 }
 function closeViewer() { var b = LB && LB.back; LB = null; paintViewer(); if (b && document.body.contains(b)) b.focus(); }
 
@@ -1006,19 +1112,23 @@ function drawApprovals() {
         '</b> (' + (R.car ? R.car.perApproval : 8) + ' days). Requested on ' + esc(it.requested) + '.</p><p style="margin-top:8px">' + (it.rcPhoto ? phBtn({ kind: 'car', id: it.id }, '📄 View RC photo', it.name + ' • Vehicle RC', 'btn sm') : '') + '</p>';
     } else {
       var who = people().filter(function (p) { return p.empCode === it.empCode; })[0];
-      body = head + '<b class="amt">' + rs(it.grandTotal) + '</b></div><p style="margin-top:10px">' + esc(niceDate(it.date)) + ' &nbsp;' + tag(it.workingStatus || 'HQ') + '</p>' +
-        '<p class="mut">' + esc(it.travelMode) + ', ' + kms(it.km) + (it.places ? ' • ' + esc(it.places) : '') + '</p>' +
-        (it.workingWithName ? '<p class="mut">🤝 ' + esc(it.workingWithName) + '</p>' : '') +
-        '<details><summary>Details</summary>' + table(Object.assign({ noTA: it.workingStatus === 'HQ' && !it.travelFare && !it.publicTransport }, it)) +
-        (has(it.startOdo) && it.startOdo !== '' ? '<p style="margin-top:8px">🚗 Meter ' + esc(it.startOdo) + ' → ' + esc(it.endOdo) + ' ' + link(it.startOdoPhoto, 'start photo') + ' ' + link(it.endOdoPhoto, 'end photo') + '</p>' : '') +
-        it.bills.map(function (b) { return '<p style="margin-top:6px">🧾 ' + rs(b.amt) + ' ' + esc(b.remark) + ' ' + (b.photo ? phBtn({ kind: 'bill', email: it.email, date: it.date, n: b.n }, 'View bill', it.name + ' • ' + niceDate(it.date) + ' • ' + rs(b.amt) + ' ' + (b.remark || '')) : '') + '</p>'; }).join('') +
-        (who && it.date.slice(0, 7) === key(new Date(S.y, S.m, 1)).slice(0, 7) ? '<button class="btn" data-a="openday" data-d="' + it.date + '" data-e="' + esc(who.email) + '">See trips of this day</button>' : '') +
-        '</details>';
+      body = head + '<b class="amt">' + rs(it.grandTotal) + '</b></div><p style="margin-top:10px">' + esc(niceDate(it.date)) + ' &nbsp;' + tag(it.workingStatus || 'HQ') +
+        (it.dayStatus ? ' <span class="mut">' + esc(it.dayStatus) + '</span>' : '') + '</p>' +
+        '<p class="mut">' + esc(it.travelMode || 'No travel') + (it.travelMode ? ', ' + kms(it.km) + (it.rate ? ' × ₹' + it.rate + '/km' : '') : '') + (it.places ? ' • ' + esc(it.places) : '') + '</p>' +
+        (it.workingWithName ? '<p class="mut">🤝 Worked with ' + esc(it.workingWithName) + '</p>' : '');
+      if (S.editing === n) body += editorHtml(it, n);
+      else body += table(Object.assign({ noTA: it.workingStatus === 'HQ' && !it.travelFare && !it.publicTransport && !TA_ON_HQ }, it)) +
+        it.bills.map(function (b) { return '<p style="margin-top:8px">🧾 Bill ' + b.n + ': ' + rs(b.amt) + ' ' + esc(b.remark) + ' ' + (b.photo ? phBtn({ kind: 'bill', email: it.email, date: it.date, n: b.n }, 'View bill', it.name + ' • ' + niceDate(it.date) + ' • ' + rs(b.amt) + ' ' + (b.remark || '')) : '<span class="mut">(no photo)</span>') + '</p>'; }).join('') +
+        editsHtml(it) +
+        (/^https:\/\//.test(it.route || '') ? '<a class="btn sm" style="margin-top:10px" target="_blank" rel="noopener" href="' + esc(it.route) + '">📍 Route on Google Maps</a> ' : '') +
+        (who && it.date.slice(0, 7) === key(new Date(S.y, S.m, 1)).slice(0, 7) ? '<button class="btn sm" style="margin-top:10px" data-a="openday" data-d="' + it.date + '" data-e="' + esc(who.email) + '">See trips of this day</button>' : '');
     }
+    if (S.editing === n) return '<section class="card appr" id="ap' + n + '">' + body + '</section>';
     return '<section class="card appr" id="ap' + n + '">' + body +
       (S.rejecting === n ? '<label class="fld"><span>Reason for rejecting</span><input id="why" maxlength="300"></label>' +
         '<div class="row" style="margin-top:10px"><button class="btn" data-a="cancelrej">Cancel</button><button class="btn danger" data-a="rej2" data-i="' + n + '">Reject</button></div>'
-        : '<div class="row" style="margin-top:12px"><button class="btn" data-a="rej" data-i="' + n + '">✕ Reject</button><button class="btn ok" data-a="appr" data-i="' + n + '">✓ Approve</button></div>') +
+        : '<div class="row3" style="margin-top:12px">' + (it.kind === 'expense' ? '<button class="btn" data-a="edit1" data-i="' + n + '">✏️ Check &amp; edit</button>' : '') +
+          '<button class="btn" data-a="rej" data-i="' + n + '">✕ Reject</button><button class="btn ok" data-a="appr" data-i="' + n + '">✓ Approve</button></div>') +
       '</section>';
   }).join('');
   var others = R.others || [];
@@ -1032,15 +1142,77 @@ function drawApprovals() {
   if ($('why')) $('why').focus();
 }
 
-function decide(list, action, remark, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = action === 'Approved' ? 'Approving…' : 'Rejecting…'; }
+/** Taken off the list at once; put back if the server says no */
+function decide(list, action, remark) {
+  var ids = list.map(function (it) { return it.id; });
+  var gone = R.approvals.filter(function (it) { return ids.indexOf(it.id) >= 0; });
+  R.approvals = R.approvals.filter(function (it) { return ids.indexOf(it.id) < 0; });
+  S.rejecting = null; S.confirmAll = false; S.editing = null;
+  S.note = list.length + (list.length > 1 ? ' items ' : ' item ') + action.toLowerCase() + ' ✓';
+  putCache(); drawApprovals();
   call('decide', { items: list.map(function (it) { return { kind: it.kind, id: it.id }; }), remark: remark || '', decision: action }, function (r) {
-    if (!r.ok) { S.note = ''; if (btn) btn.disabled = false; drawApprovals(); return alertMsg(r.error); }
-    var ids = list.map(function (it) { return it.id; });
-    R.approvals = R.approvals.filter(function (it) { return ids.indexOf(it.id) < 0; });
-    S.rejecting = null; S.confirmAll = false;
-    S.note = r.done + (r.done > 1 ? ' items ' : ' item ') + action.toLowerCase() + '.';
-    putCache(); drawApprovals();
+    if (r.ok) return;
+    R.approvals = R.approvals.concat(gone).sort(function (a, b) { return (a.date || a.month) < (b.date || b.month) ? -1 : 1; });
+    S.note = ''; putCache(); if (S.tab === 'appr') drawApprovals(); alertMsg(r.error);
+  });
+}
+
+// ------------------------------------------------------------------ approver checks and edits (all but the travel fare)
+var E = null;
+function startEdit(n) {
+  var it = R.approvals[n], pol = it.policy || {};
+  E = { n: n, ws: it.workingStatus || 'HQ', meeting: it.meetingAllow > 0, night: it.nightTravel > 0,
+        hotel: it.workingStatus === 'OS' && has(pol.food) && it.da === Number(pol.food),
+        bills: it.bills.map(function (b) { return { keep: b.n, amt: b.amt, remark: b.remark, photo: !!b.photo, del: false }; }) };
+  S.editing = n; S.rejecting = null; drawApprovals();
+  var c = $('ap' + n); if (c) c.scrollIntoView({ block: 'start' });
+}
+function editCalc(it) {
+  var pol = it.policy || {};
+  var c = calcExpense({ km: it.km, travelMode: it.travelMode, workingStatus: E.ws, meeting: E.meeting && !!it.travelMode, night: E.night && !!it.travelMode,
+    hotelByDesk: E.hotel && E.ws === 'OS', publicTransport: it.publicTransport, bills: E.bills.filter(function (b) { return !b.del; }) }, pol);
+  c.travelFare = it.travelFare; c.publicTransport = it.publicTransport;
+  c.grandTotal = r2(it.travelFare + it.publicTransport + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
+  return c;
+}
+function editorHtml(it, n) {
+  var pol = it.policy || {}, moving = !!it.travelMode;
+  var chip = function (a, v, on, lab) { return '<button type="button" data-a="' + a + '" data-v="' + v + '" aria-pressed="' + on + '">' + lab + '</button>'; };
+  var tog = function (k, icon, lab, amt) {
+    return '<button type="button" class="tog" data-a="etog" data-k="' + k + '" aria-pressed="' + !!E[k] + '"><span class="ti">' + icon + '</span><span class="tx">' + lab + '</span><b>' + amt + '</b><span class="ck">' + (E[k] ? '✓' : '') + '</span></button>';
+  };
+  return '<div class="editor"><p class="lab" style="margin-top:12px">✏️ Check and correct. The travel fare stays as claimed.</p>' +
+    '<div class="lock">🔒 Travel fare <b>' + rs(it.travelFare + it.publicTransport) + '</b> <span class="mut">' + (moving ? esc(it.travelMode) + ', ' + kms(it.km) + (it.rate ? ' × ₹' + it.rate : '') : 'no travel') + '</span></div>' +
+    (moving ? '<span class="lab" style="margin-top:12px">Working status</span><div class="chips">' + ['HQ', 'EX-HQ', 'OS'].map(function (v) {
+      return chip('ews', v, E.ws === v, v + '<small>DA ' + rs(daFor(pol, v, v === 'OS' && E.hotel)) + '</small>'); }).join('') + '</div>' +
+      '<div class="togs" style="margin-top:10px">' + tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) + tog('night', '🌙', 'Night travel', rs(pol.night)) +
+      (E.ws === 'OS' && has(pol.food) ? tog('hotel', '🏨', 'Hotel by Travel Desk', 'DA ' + rs(pol.food)) : '') + '</div>' : '') +
+    E.bills.map(function (b, i) {
+      return '<div class="bill' + (b.del ? ' del' : '') + '"><div class="row"><b>🧾 Bill ' + b.keep + (b.del ? ' (removed)' : '') + '</b>' +
+        (b.photo ? phBtn({ kind: 'bill', email: it.email, date: it.date, n: b.keep }, 'View photo', it.name + ' • ' + niceDate(it.date) + ' • Bill ' + b.keep) : '<span class="mut">no photo</span>') +
+        '<button class="btn sm" data-a="edel" data-i="' + i + '">' + (b.del ? 'Keep' : 'Remove') + '</button></div>' +
+        (b.del ? '' : '<div class="row"><input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Bill amount" data-eb="' + i + '" data-ef="amt" value="' + esc(b.amt) + '">' +
+          '<input aria-label="Bill remark" maxlength="200" data-eb="' + i + '" data-ef="remark" value="' + esc(b.remark) + '"></div>') + '</div>';
+    }).join('') +
+    '<div id="etot">' + table(editCalc(it)) + '</div><div id="emsg"></div>' +
+    '<div class="row3" style="margin-top:12px"><button class="btn" data-a="ecancel">Cancel</button><button class="btn" data-a="esave" data-i="' + n + '">Save changes</button>' +
+    '<button class="btn ok" data-a="esave" data-i="' + n + '" data-ap="1">✓ Save &amp; approve</button></div></div>';
+}
+function saveEdit(n, approve, btn) {
+  var it = R.approvals[n];
+  if (E.bills.some(function (b) { return !b.del && !(Number(b.amt) > 0); })) { $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">Every bill needs an amount (or remove it).</div>'; return; }
+  [].slice.call(document.querySelectorAll('[data-a=esave],[data-a=ecancel]')).forEach(function (x) { x.disabled = true; });
+  btn.textContent = 'Saving…';
+  call('editExpense', { id: it.id, workingStatus: E.ws, meeting: !!E.meeting, night: !!E.night, hotelByDesk: !!(E.hotel && E.ws === 'OS'), approve: !!approve,
+    bills: E.bills.filter(function (b) { return !b.del; }).map(function (b) { return { keep: b.keep, amt: b.amt, remark: b.remark }; }) }, function (r) {
+    if (!r.ok) { drawApprovals(); $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">' + esc(r.error) + '</div>'; return; }
+    var x = Object.assign({}, r.expense, { kind: 'expense', policy: it.policy });
+    if (approve) R.approvals = R.approvals.filter(function (a) { return a.id !== it.id; });
+    else R.approvals = R.approvals.map(function (a) { return a.id === it.id ? x : a; });
+    R.expenses = R.expenses.filter(function (e) { return e.id !== x.id; }).concat(R.expenses.some(function (e) { return e.id === x.id; }) ? [x] : []);
+    S.editing = null; E = null;
+    S.note = (approve ? 'Approved' : 'Saved') + (r.changes.length ? ': ' + r.changes.join('; ') : '') + ' ✓';
+    putCache(); drawApprovals(); scrollTo(0, 0);
   });
 }
 function alertMsg(t) { var m = document.createElement('div'); m.className = 'msg bad'; m.setAttribute('role', 'alert'); m.textContent = t; $('main').prepend(m); scrollTo(0, 0); }
@@ -1112,14 +1284,19 @@ $('back').onclick = function () { if (!window.__back() && APP) call('close', {},
 $('reload').onclick = load;
 $('lb').addEventListener('click', function (e) {
   var b = e.target.closest('[data-l]');
-  if (!b) { if (e.target.id === 'lb' || e.target.classList.contains('lbi')) closeViewer(); return; }
+  if (!b) { if (e.target.id === 'lb') closeViewer(); return; }
   if (b.dataset.l === 'close') closeViewer();
+  else if (b.dataset.l === 'zin') zoomAt(Zm.s * 1.5);
+  else if (b.dataset.l === 'zout') zoomAt(Zm.s / 1.5);
+  else if (b.dataset.l === 'zreset') zoomAt(1);
   else if (b.dataset.l === 'prev' && LB.i > 0) { LB.i--; paintViewer(); }
   else if (b.dataset.l === 'next' && LB.i < LB.list.length - 1) { LB.i++; paintViewer(); }
 });
 document.addEventListener('keydown', function (e) {
   if (!LB) return;
   if (e.key === 'Escape') closeViewer();
+  else if (e.key === '+' || e.key === '=') zoomAt(Zm.s * 1.5);
+  else if (e.key === '-') zoomAt(Zm.s / 1.5);
   else if (e.key === 'ArrowLeft' && LB.i > 0) { LB.i--; paintViewer(); }
   else if (e.key === 'ArrowRight' && LB.i < LB.list.length - 1) { LB.i++; paintViewer(); }
 });
@@ -1128,7 +1305,7 @@ addEventListener('resize', function () { if (narrow() !== wasNarrow) { wasNarrow
 $('logout').onclick = function () {
   var t = token;
   call('logout', {}, function () {});
-  token = null; R = null; T.data = T.days = T.exp = null; T.person = null; S.open = null; S.tab = null;
+  token = null; R = null; T.data = T.days = T.exp = T.docs = null; T.person = null; S.open = null; S.tab = null;
   try { store && store.clear(); } catch (e) {}
   $('logout').hidden = true; $('who2').hidden = true;
   login('You are logged out.');
@@ -1144,7 +1321,11 @@ $('main').addEventListener('click', function (e) {
   else if (a === 'map') call('map', { start: Number(b.dataset.s) }, function () {});
   else if (a === 'edit') { F = formFrom(d.exp, d); F.dirty = true; drawExpense(d); }
   else if (a === 'tog') { F[b.dataset.k] = !F[b.dataset.k]; F.dirty = true; drawExpense(d); }
-  else if (a === 'with') { if (b.dataset.v === 'none') F.asm = F.rsm = false; else F[b.dataset.v] = !F[b.dataset.v]; F.dirty = true; drawExpense(d); }
+  else if (a === 'with') {
+    var wc = b.dataset.v, wi = F['with'].indexOf(wc);
+    if (wc === 'none') F['with'] = []; else if (wi >= 0) F['with'].splice(wi, 1); else F['with'].push(wc);
+    F.dirty = true; drawExpense(d);
+  }
   else if (a === 'ws' || a === 'mode') { F[a] = b.dataset.v; F.dirty = true; drawExpense(d); }
   else if (a === 'addbill') { F.bills.push({ amt: '', remark: '', keep: 0 }); F.dirty = true; drawExpense(d); }
   else if (a === 'delbill') { F.bills.splice(+b.dataset.i, 1); F.dirty = true; drawExpense(d); }
@@ -1160,10 +1341,16 @@ $('main').addEventListener('click', function (e) {
     T.exp = { busy: true }; draw();
     call('exportSheet', { month: monthKey() }, function (r) { T.exp = r.ok ? r : { error: r.error || 'Could not make the sheet' }; draw(); });
   }
-  else if (a === 'appr') decide([R.approvals[+b.dataset.i]], 'Approved', '', b);
+  else if (a === 'appr') decide([R.approvals[+b.dataset.i]], 'Approved', '');
+  else if (a === 'edit1') startEdit(+b.dataset.i);
+  else if (a === 'ecancel') { S.editing = null; E = null; drawApprovals(); }
+  else if (a === 'ews') { E.ws = b.dataset.v; drawApprovals(); }
+  else if (a === 'etog') { E[b.dataset.k] = !E[b.dataset.k]; drawApprovals(); }
+  else if (a === 'edel') { var eb = E.bills[+b.dataset.i]; eb.del = !eb.del; drawApprovals(); }
+  else if (a === 'esave') saveEdit(+b.dataset.i, !!b.dataset.ap, b);
   else if (a === 'rej') { S.rejecting = +b.dataset.i; drawApprovals(); }
   else if (a === 'cancelrej') { S.rejecting = null; drawApprovals(); }
-  else if (a === 'rej2') { var why = $('why').value.trim(); if (!why) { $('why').focus(); return; } decide([R.approvals[+b.dataset.i]], 'Rejected', why, b); }
+  else if (a === 'rej2') { var why = $('why').value.trim(); if (!why) { $('why').focus(); return; } decide([R.approvals[+b.dataset.i]], 'Rejected', why); }
   else if (a === 'apall') { if (!S.confirmAll) { S.confirmAll = true; drawApprovals(); return; }
     decide(R.approvals.filter(function (it) { return it.kind === 'expense'; }), 'Approved', '', b); }
   else if (a === 'openday') { S.tab = 'cal'; S.y0 = 0; S.open = { date: b.dataset.d, email: b.dataset.e }; F = null; draw(); scrollTo(0, 0); }
@@ -1187,6 +1374,11 @@ $('main').addEventListener('keydown', function (e) {
 });
 $('main').addEventListener('input', function (e) {
   var t = e.target;
+  if (t.dataset.eb && E) {
+    E.bills[+t.dataset.eb][t.dataset.ef] = t.value;
+    var it = R.approvals[E.n]; if (it && $('etot')) $('etot').innerHTML = table(editCalc(it));
+    return;
+  }
   if (t.id === 'tq' || t.id === 'dq') {
     if (t.id === 'tq') { T.q = t.value; T.limit = 50; } else T.dq = t.value;
     var id = t.id; draw(); var q = $(id); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } return;
@@ -1197,6 +1389,7 @@ $('main').addEventListener('input', function (e) {
 $('main').addEventListener('change', function (e) {
   var t = e.target;
   if (t.id === 'who') { S.who = t.value; draw(); }
+  else if (t.id === 'wsel' && t.value && F) { F['with'].push(t.value); F.dirty = true; drawExpense(current()); }
   else if (t.id === 'fdesig') { T.desig = t.value; T.limit = 50; draw(); }
   else if (t.id === 'fhq') { T.hq = t.value; T.limit = 50; draw(); }
   else if (t.id === 'fshow') { T.show = t.value; T.limit = 50; draw(); }

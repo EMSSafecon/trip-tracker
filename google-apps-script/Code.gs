@@ -122,6 +122,7 @@ function doPost(e) {
       case 'teamReport':  out = withSession(req, teamReport); break;
       case 'exportSheet': out = withSession(req, exportSheet); break;
       case 'logout':      out = withSession(req, logout); break;
+      case 'editExpense': out = withSession(req, editExpense); break;
       case 'documents':   out = withSession(req, documents); break;
       case 'photo':       out = withSession(req, photo); break;
       default:           out = err('Unknown action');
@@ -152,6 +153,7 @@ function webCall(action, req) {
     if (action === 'decide') return withSession(req, decide);
     if (action === 'teamReport') return withSession(req, teamReport);
     if (action === 'logout') return withSession(req, logout);
+    if (action === 'editExpense') return withSession(req, editExpense);
     if (action === 'documents') return withSession(req, documents);
     if (action === 'photo') return withSession(req, photo);
     if (action === 'exportSheet') return withSession(req, exportSheet);
@@ -164,6 +166,7 @@ function webCall(action, req) {
 function withSession(req, fn) {
   var s = findSession(req.token);
   if (!s) return { ok: false, auth: false, error: 'Logged out. Please log in again' };
+  s.token = req.token;
   return fn(req, s);
 }
 
@@ -303,7 +306,9 @@ function loginPin(req) {
 
 /** Ends this login: the token no longer works (other phones / computers stay logged in) */
 function logout(req, s) {
-  sheet('Sessions').getRange(s.row, 1, 1, 6).setValues([['', s.email, s.device, '', 'Logged out ' +
+  CacheService.getScriptCache().remove('ses_' + hash(req.token, 'session'));
+  var row = sessionRow(s);
+  if (row) sheet('Sessions').getRange(row, 1, 1, 6).setValues([['', s.email, s.device, '', 'Logged out ' +
     Utilities.formatDate(new Date(), TZ, 'dd-MM-yyyy HH:mm'), '']]);
   return { ok: true };
 }
@@ -594,6 +599,45 @@ function teamOf(code, master) {
   return { asmCode: m.asmCode || '', asmName: m.asmName || '', rsmCode: m.rsmCode || '', rsmName: m.rsmName || '' };
 }
 
+/**
+ * Who this person can select under "Working with": their own ASM / DRSM / RSM, and everyone in their team
+ * (an ASM sees his VSOs, an RSM his ASMs and VSOs).
+ */
+function withOptions(code, master) {
+  master = master || masterMap();
+  var my = str(code).toLowerCase(), m = master[my] || {}, out = [], seen = {};
+  var add = function (c, name, role, senior) {
+    if (!c || seen[c.toLowerCase()] || c.toLowerCase() === my) return;
+    seen[c.toLowerCase()] = 1; out.push({ code: c, name: name || c, role: role, senior: senior });
+  };
+  add(m.asmCode, m.asmName, 'ASM', true); add(m.drsmCode, m.drsmName, 'DRSM', true); add(m.rsmCode, m.rsmName, 'RSM', true);
+  Object.keys(master).forEach(function (k) {
+    var t = master[k];
+    if ([t.asmCode, t.drsmCode, t.rsmCode].some(function (c) { return str(c).toLowerCase() === my; })) add(t.empCode, t.name, t.designation || '', false);
+  });
+  var team = out.filter(function (o) { return !o.senior; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  return out.filter(function (o) { return o.senior; }).concat(team.slice(0, 300));
+}
+
+/**
+ * Two people who worked together on a day: only one of them may claim that day.
+ * Returns the message if someone else already claimed it (and it is not rejected), else ''.
+ */
+function jointClash(email, myCode, date, codes, rows) {
+  var my = str(myCode).toLowerCase();
+  var want = codes.map(function (c) { return str(c).toLowerCase(); }), msg = '';
+  (rows || daysBetween(date, date)).some(function (v) {
+    if (normEmail(v[D.email]) === email || dayKey(v[D.date]) !== date) return false;
+    var st = str(v[D.exStatus]);
+    if (st !== 'Submitted' && st !== 'Approved') return false;
+    var their = (details(v).with || []).map(function (c) { return str(c).toLowerCase(); });
+    if (want.indexOf(str(v[D.empCode]).toLowerCase()) < 0 && their.indexOf(my) < 0) return false;
+    msg = 'This day is already claimed by ' + str(v[D.name]) + ' (' + str(v[D.desig]) + '). You worked together, so only one of you can claim ' + niceDay(date) + '.';
+    return true;
+  });
+  return msg;
+}
+
 /** full = also policy and ASM / RSM (only needed for the person's own expense form) */
 function publicProfile(e, full, master) {
   if (!e || !e.empCode) return null;
@@ -604,6 +648,7 @@ function publicProfile(e, full, master) {
     p.policy = policyFor(p.designation);
     var t = teamOf(e.empCode, master);
     p.asmName = t.asmName; p.rsmName = t.rsmName;
+    p.withList = withOptions(e.empCode, master);
     var ap = approverFor(e.empCode, master || masterMap());
     p.approver = ap.name + (ap.role ? ' (' + ap.role + ')' : '');
   }
@@ -748,8 +793,8 @@ function report(req, s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return err('Bad dates');
   if (fromDayKey(to) - fromDayKey(from) > 93 * 86400000) return err('Please choose at most 3 months');
   ensureSheets();
-  var people = visibleEmails(s.email);
-  var rows = daysBetween(from, to).filter(function (v) { return people[normEmail(v[D.email])]; });
+  var people = visibleEmails(s.email), all = daysBetween(from, to);
+  var rows = all.filter(function (v) { return people[normEmail(v[D.email])]; });
   var trips = [], attendance = [], expenses = [];
   rows.forEach(function (v) {
     var email = normEmail(v[D.email]), date = dayKey(v[D.date]), det = details(v);
@@ -763,7 +808,19 @@ function report(req, s) {
            people: Object.keys(people).map(function (k) { return people[k]; }),
            trips: trips, attendance: attendance, expenses: expenses,
            isApprover: q.isApprover, approvals: q.items, others: q.others,
-           car: me.empCode ? carStatus(s.email, from.slice(0, 7), '', mine) : null };
+           car: me.empCode ? carStatus(s.email, from.slice(0, 7), '', mine) : null, claimedBy: claimedWithMe(s.email, me.empCode, all) };
+}
+
+/** Days that someone else already claimed with this person as "working with": {date: 'Name (Designation)'} */
+function claimedWithMe(email, code, rows) {
+  var my = str(code).toLowerCase(), out = {};
+  if (!my) return out;
+  rows.forEach(function (v) {
+    var st = str(v[D.exStatus]);
+    if (normEmail(v[D.email]) === email || (st !== 'Submitted' && st !== 'Approved')) return;
+    if ((details(v).with || []).some(function (c) { return str(c).toLowerCase() === my; })) out[dayKey(v[D.date])] = str(v[D.name]) + ' (' + str(v[D.desig]) + ')';
+  });
+  return out;
 }
 
 function expenseView(v, det) {
@@ -779,6 +836,7 @@ function expenseView(v, det) {
            nightTravel: Number(v[D.night]) || 0, publicTransport: pt, billsTotal: Number(v[D.bills]) || 0,
            grandTotal: Number(v[D.total]) || 0,
            bills: det.bills.map(function (b, i) { return { n: i + 1, amt: b.amt, remark: b.remark, photo: b.photo }; }),
+           withCodes: det.with || [], edits: x.edits || [],
            state: st, approver: str(v[D.approver]), submitted: x.at ? dayKey(new Date(x.at)) : '',
            decided: st === 'Approved' || st === 'Rejected'
              ? { action: st, by: str(x.by), at: x.byAt ? dayKey(new Date(x.byAt)) : '', remark: str(v[D.remark]) } : null };
@@ -833,9 +891,14 @@ function saveExpense(req, s) {
     var km = daOnly ? 0 : dayKm(det.trips).km;
     var c = calcExpense({ km: km, travelMode: mode, workingStatus: ws, meeting: req.meeting === true, night: req.night === true,
       hotelByDesk: req.hotelByDesk === true, publicTransport: daOnly ? 0 : req.publicTransport, bills: bills }, pol);
-    var team = teamOf(emp.empCode, master), withNames = [];
-    if (req.withAsm === true && team.asmName) withNames.push(team.asmName);
-    if (req.withRsm === true && team.rsmName) withNames.push(team.rsmName);
+    var team = teamOf(emp.empCode, master), wanted = (req['with'] || []).map(str).slice(0, 10), codes = [], withNames = [];
+    if (req.withAsm === true && team.asmCode) wanted.push(team.asmCode);   // older app
+    if (req.withRsm === true && team.rsmCode) wanted.push(team.rsmCode);
+    withOptions(emp.empCode, master).forEach(function (o) {
+      if (wanted.some(function (w) { return w.toLowerCase() === o.code.toLowerCase(); })) { codes.push(o.code); withNames.push(o.name); }
+    });
+    var clash = jointClash(s.email, emp.empCode, date, codes);
+    if (clash) return err(clash);
     var tag = 'TT-' + emp.empCode + '-' + date.replace(/-/g, '');
     det.bills = bills.map(function (b, n) {
       var photo = '';
@@ -852,6 +915,7 @@ function saveExpense(req, s) {
     v[D.bills] = c.billsTotal; v[D.total] = c.grandTotal; v[D.withName] = safe(withNames.join(', '));
     v[D.exStatus] = 'Submitted'; v[D.approver] = ap.name + (ap.role ? ' (' + ap.role + ')' : ''); v[D.remark] = '';
     det.x = { pt: c.publicTransport, at: Date.now() };
+    det['with'] = codes;
     writeDay(f.rowNo, v, det);
 
     // Remember for next time, so there is less to fill
@@ -982,6 +1046,7 @@ function approvalQueue(email) {
   waitingDays().forEach(function (v) {
     var ap = decider(v[D.empCode]), x = expenseView(v);
     x.kind = 'expense';
+    x.policy = policyFor(v[D.desig]);
     if (admin || (!!myCode && ap.code.toLowerCase() === myCode)) { if (items.length < 300) items.push(x); }
     else if (inTeam(v[D.empCode], myCode, master) && others.length < 300) others.push(x);
   });
@@ -1043,6 +1108,68 @@ function decide(req, s) {
       return { to: [email], who: email, open: 'cal', title: (list.length > 1 ? list.length + ' items ' : '') + action + ' by ' + myName,
                body: list.slice(0, 5).join(', ') + (action === 'Rejected' && remark ? ' — ' + remark : '') };
     }));
+  }
+}
+
+/**
+ * The approver checks and corrects an expense that waits for them: working status (DA), meeting, night travel,
+ * hotel, and the bills (amount, remark, remove). Travel fare (km x rate, bus / train fare) is never changed.
+ * req = {id: 'email|date', workingStatus, meeting, night, hotelByDesk, bills: [{keep: n, amt, remark}], approve}
+ * Every change is written down (who, when, what) and the employee is told.
+ */
+function editExpense(req, s) {
+  var lock = LockService.getScriptLock(), push = null;
+  lock.waitLock(30000);
+  try {
+    ensureSheets();
+    var me = employee(s.email), master = masterMap(), admin = isAdmin(s.email);
+    var myCode = me && me.empCode ? me.empCode.toLowerCase() : '';
+    var myName = (master[myCode] && master[myCode].name) || (me && me.name) || s.email;
+    var k = str(req.id).split('|'), f = k.length === 2 ? findDay(normEmail(k[0]), k[1]) : null;
+    if (!f) return err('Expense not found');
+    var v = f.v, det = details(v), x = det.x || {}, oldTotal = Number(v[D.total]) || 0;
+    if (v[D.exStatus] !== 'Submitted') return err('Only an expense that is waiting for approval can be changed');
+    if (!(admin || (!!myCode && approverFor(v[D.empCode], master).code.toLowerCase() === myCode))) return err('This expense is not in your approval list');
+    var pol = policyFor(v[D.desig]);
+    if (!pol) return err('Designation "' + v[D.desig] + '" is not in the Policy sheet');
+    var mode = str(v[D.mode]), ws = mode ? str(req.workingStatus) : str(v[D.ws]) || 'HQ';
+    if (WORK_STATUSES.indexOf(ws) < 0) return err('Choose HQ, EX-HQ or OS');
+    var hotel = ws === 'OS' && req.hotelByDesk === true;
+    if (daFor(pol, ws, hotel) === null) return err(ws + ' DA is not filled in the Policy sheet');
+    var bills = [], bad = false;
+    (req.bills || []).slice(0, 4).forEach(function (b) {
+      var old = det.bills[Number(b.keep) - 1], a = Number(b.amt);
+      if (!old || !isFinite(a) || a <= 0) { bad = true; return; }
+      bills.push({ amt: r2(a), remark: str(b.remark).slice(0, 200), photo: old.photo || '' });
+    });
+    if (bad) return err('Every bill needs an amount more than 0 (remove the bill instead)');
+    var c = calcExpense({ km: Number(v[D.km]) || 0, travelMode: mode, workingStatus: ws, meeting: req.meeting === true && !!mode,
+      night: req.night === true && !!mode, hotelByDesk: hotel, publicTransport: x.pt || 0, bills: bills }, pol);
+    var fare = Number(v[D.fare]) || 0, total = r2(fare + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
+    var ch = [], rsx = function (a) { return '₹' + (Number(a) || 0); };
+    if (ws !== str(v[D.ws])) ch.push('Working status ' + (v[D.ws] || '-') + ' → ' + ws);
+    if (Number(c.da) !== Number(v[D.da])) ch.push('DA ' + rsx(v[D.da]) + ' → ' + rsx(c.da));
+    if (Number(c.meetingAllow) !== (Number(v[D.meet]) || 0)) ch.push('Meeting ' + rsx(v[D.meet]) + ' → ' + rsx(c.meetingAllow));
+    if (Number(c.nightTravel) !== (Number(v[D.night]) || 0)) ch.push('Night ' + rsx(v[D.night]) + ' → ' + rsx(c.nightTravel));
+    det.bills.forEach(function (b, i) {
+      var nb = (req.bills || []).filter(function (q) { return Number(q.keep) === i + 1; })[0];
+      if (!nb) ch.push('Bill ' + (i + 1) + ' (' + rsx(b.amt) + ' ' + b.remark + ') removed');
+      else if (r2(nb.amt) !== Number(b.amt) || str(nb.remark).slice(0, 200) !== b.remark) ch.push('Bill ' + (i + 1) + ' ' + rsx(b.amt) + ' → ' + rsx(nb.amt) + (str(nb.remark) !== b.remark ? ' (' + str(nb.remark) + ')' : ''));
+    });
+    if (!ch.length && !req.approve) return err('Nothing was changed');
+    v[D.ws] = ws; v[D.da] = c.da; v[D.meet] = c.meetingAllow; v[D.night] = c.nightTravel; v[D.bills] = c.billsTotal; v[D.total] = total;
+    det.bills = bills;
+    det.x = x;
+    if (ch.length) x.edits = (x.edits || []).concat([{ by: myName, at: Date.now(), what: ch.join('; '), from: oldTotal }]).slice(-10);
+    if (req.approve) { v[D.exStatus] = 'Approved'; v[D.remark] = ''; x.by = myName; x.byAt = Date.now(); }
+    writeDay(f.rowNo, v, det);
+    push = { to: [normEmail(v[D.email])], who: normEmail(v[D.email]), open: 'cal',
+             title: (req.approve ? 'Approved' + (ch.length ? ' with changes' : '') : 'Expense changed') + ' by ' + myName,
+             body: niceDay(k[1]) + ' • ₹' + total + (ch.length ? ' — ' + ch.join('; ') : '') };
+    return { ok: true, expense: expenseView(v, det), changes: ch };
+  } finally {
+    lock.releaseLock();
+    if (push) sendPushes([push]);
   }
 }
 
@@ -1337,7 +1464,8 @@ function exportFolder() {
 function savePushToken(req, s) {
   var t = str(req.push);
   if (!/^[\w:\-.]{20,4096}$/.test(t)) return err('Bad token');
-  sheet('Sessions').getRange(s.row, 6).setValue(t);
+  var row = sessionRow(s);
+  if (row) sheet('Sessions').getRange(row, 6).setValue(t);
   return { ok: true, enabled: !!pushConfig() };
 }
 
@@ -1348,7 +1476,7 @@ function savePushToken(req, s) {
 function pushTest(req, s) {
   if (req.push) {
     var t = str(req.push);
-    if (/^[\w:\-.]{20,4096}$/.test(t)) sheet('Sessions').getRange(s.row, 6).setValue(t);
+    if (/^[\w:\-.]{20,4096}$/.test(t) && sessionRow(s)) sheet('Sessions').getRange(s.row, 6).setValue(t);
   }
   var lines = [], cfg = pushConfig();
   if (!cfg) {
@@ -1664,14 +1792,30 @@ function findUser(email) {
   return { row: cell.getRow(), values: sh.getRange(cell.getRow(), 1, 1, 6).getValues()[0] };
 }
 
+/** Login check of every call. Kept 1 hour in the cache, so most calls do not search the Sessions sheet (faster). */
 function findSession(token) {
   if (!token) return null;
+  var h = hash(token, 'session'), cache = CacheService.getScriptCache(), hit = cache.get('ses_' + h);
+  if (hit) return JSON.parse(hit);
   var sh = sheet('Sessions');
   if (!sh || sh.getLastRow() < 2) return null;
-  var cell = sh.getRange('A:A').createTextFinder(hash(token, 'session')).matchEntireCell(true).findNext();
+  var cell = sh.getRange('A:A').createTextFinder(h).matchEntireCell(true).findNext();
   if (!cell) return null;
   var v = sh.getRange(cell.getRow(), 1, 1, 5).getValues()[0];
-  return { row: cell.getRow(), email: v[1], device: v[2] };
+  var s = { row: cell.getRow(), email: v[1], device: v[2], h: h };
+  cache.put('ses_' + h, JSON.stringify(s), 3600);
+  return s;
+}
+/** Before writing to the session row: it must still be this login (rows may have been moved by hand) */
+function sessionRow(s) {
+  var sh = sheet('Sessions');
+  if (s.h && str(sh.getRange(s.row, 1).getValue()) !== s.h) {
+    CacheService.getScriptCache().remove('ses_' + s.h);
+    var again = findSession(s.token || '');
+    if (!again) return 0;
+    s.row = again.row;
+  }
+  return s.row;
 }
 
 function touchSession(s) { sheet('Sessions').getRange(s.row, 5).setValue(new Date()); }

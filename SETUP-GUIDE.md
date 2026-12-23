@@ -34,6 +34,27 @@ Remark · Email · Details`
 - The old sheets **Trips, Stops, Attendance, Expenses, ApprovalLog** (from earlier versions) are no longer used.
   The app sends its trips of the last 60 days again once, so days that went to those old sheets also appear in Days.
 
+## Approver checks and edits (ASM / RSM / Admin)
+In **Approvals** every expense shows everything: day status, HQ / EX-HQ / OS, travel mode, km × rate, each amount,
+bills with **View bill**, places, route, and earlier changes.
+- **✏️ Check & edit**: change working status (DA), meeting, night travel, hotel, and each bill's amount / remark
+  (or remove a bill). The **travel fare is locked** (km × rate and bus / train fare stay as claimed).
+  The total updates while you type. **Save changes** keeps it waiting; **✓ Save & approve** does both.
+- Every change is written down (who, when, what, old total) and shown to the employee, the admin and in the export;
+  the employee gets a notification.
+- VSO expenses go to the ASM, ASM expenses go to the RSM (each can edit what waits for them).
+
+## Working together: only one claim per day
+- Under **Working with**, a VSO picks Alone, his ASM or RSM. An ASM / RSM can also add any **team member**
+  (e.g. the VSO he travelled with).
+- If two people worked together on a day, **only one of them can claim that day**. Whoever submits first claims it;
+  the other one sees *"This day is already claimed by NAME (ASM/VSO)"* and cannot submit.
+  If the first claim is rejected, the day is free again.
+
+## Photos
+Bill and RC photos open large: pinch with two fingers (or mouse wheel) to zoom, drag to move, double tap to zoom
+in / back, or use − 100% +.
+
 ## Day Status
 Every working day the employee chooses a status. The list is in the **Day Status** sheet and can be changed there:
 

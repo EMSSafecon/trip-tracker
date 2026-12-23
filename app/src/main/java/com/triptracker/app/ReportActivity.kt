@@ -126,7 +126,7 @@ class ReportActivity : AppCompatActivity() {
             val token = Session.token(this) ?: throw Api.ApiException("Please log in again")
             Api.call(req.put("action", action).put("token", token))
         }
-        "report", "saveExpense", "linkEmployee", "carRequest", "decide", "setStatus" -> {
+        "report", "saveExpense", "linkEmployee", "carRequest", "decide", "setStatus", "editExpense" -> {
             val token = Session.token(this) ?: throw Api.ApiException("Please log in again")
             Sync.uploadAll(applicationContext)     // the sheet must have the latest trips first
             val r = try {
