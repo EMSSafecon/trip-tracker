@@ -13,7 +13,7 @@
  *   Days        – THE main sheet. One row per employee per day: day status, km, expense and approval.
  *                 The last column holds trips, places and bill details (do not edit it).
  *   Day Status  – the statuses employees choose each day and what each one means (trip / expense / counts as)
- *   Policy      – Domestic Travel Policy per designation (DA, food, meeting, night, per km, km limits)
+ *   Policy      – Domestic Travel Policy per designation (DA, meeting, night, per km, km limits)
  *   Master      – Emp Code, Designation, HQ, ASM, RSM and DRSM of every employee (paste it from your master)
  *   Employees   – email <-> Emp Code link, and who may see whose report (Report Access = ALL for HR)
  *   CarRequests – requests to work by car (RC photo); each approval allows CAR_DAYS_PER_APPROVAL car days in that month
@@ -46,7 +46,7 @@ var HEADERS = {
   Employees: ['Email', 'Emp Code', 'Emp Name', 'Designation', 'HQ', 'Travel Mode',
               'Manager Email', 'Report Access', 'HQ Lat', 'HQ Lng', 'Linked At', 'RC Photo'],
   Policy: ['Designation', 'Group', 'Bike (per km)', 'Car Diesel (per km)', 'Car CNG (per km)', 'Car Petrol (per km)',
-           'DA HQ', 'DA EX-HQ', 'DA Outstation', 'Food Allowance (hotel by Travel Desk)', 'Meeting Allowance',
+           'DA HQ', 'DA EX-HQ', 'DA Outstation', 'Meeting Allowance',
            'Night Travel', 'Max KM per day', 'Max KM per month'],
   Master: ['Emp Code', 'Emp Name', 'Designation', 'HQ', 'ASM Code', 'ASM Name', 'RSM Code', 'RSM Name', 'Email (optional)',
            'DRSM Code', 'DRSM Name'],
@@ -82,15 +82,14 @@ var DEFAULT_STATUSES = [
 ];
 
 // Domestic Travel Policy (Annexure-I). Car: Diesel/CNG and Petrol rates as in the old Expense Report page.
-// Domestic Travel Policy (Annexure-I). Car: Diesel/CNG and Petrol rates as in the old Expense Report page.
 var DEFAULT_POLICY = [
-  ['TVSO',    'VSO', 3.65, 6.75, 6.75, 7.75, 150, 200,  700, '', 100, 100, 150, 2400],
-  ['VSO',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, '', 150, 100, 150, 2400],
-  ['TDE',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, '', 150, 100, 150, 2400],
-  ['Sr. VSO', 'VSO', 3.65, 6.75, 6.75, 7.75, 200, 300, 1000, '', 175, 100, 150, 2400],
-  ['TDM',     'ASM', 3.65, 8.75, 8.75, 8.75, 250, 350, 1500, 550, 225, 125, '', ''],
-  ['ASM',     'ASM', 3.65, 8.75, 8.75, 8.75, 275, 375, 1600, 600, 250, 150, '', ''],
-  ['Sr. ASM', 'ASM', 3.65, 8.75, 8.75, 8.75, 300, 400, 1700, 650, 275, 175, '', '']
+  ['TVSO',    'VSO', 3.65, 6.75, 6.75, 7.75, 150, 200,  700, 100, 100, 150, 2400],
+  ['VSO',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, 150, 100, 150, 2400],
+  ['TDE',     'VSO', 3.65, 6.75, 6.75, 7.75, 175, 275,  850, 150, 100, 150, 2400],
+  ['Sr. VSO', 'VSO', 3.65, 6.75, 6.75, 7.75, 200, 300, 1000, 175, 100, 150, 2400],
+  ['TDM',     'ASM', 3.65, 8.75, 8.75, 8.75, 250, 350,  550, 225, 125, '', ''],
+  ['ASM',     'ASM', 3.65, 8.75, 8.75, 8.75, 275, 375,  600, 250, 150, '', ''],
+  ['Sr. ASM', 'ASM', 3.65, 8.75, 8.75, 8.75, 300, 400,  600, 275, 175, '', '']
 ];
 
 // ---------------------------------------------------------------- entry points
@@ -519,21 +518,20 @@ function farePerKm(pol, mode) {
   return key && pol ? Number(pol[key]) || 0 : 0;
 }
 
-/** DA for the day. Outstation with the hotel booked by the Travel Desk = Food Allowance only (policy). */
-function daFor(pol, ws, hotelByDesk) {
+/** DA for the day, from the Policy sheet */
+function daFor(pol, ws) {
   if (!pol) return null;
-  if (ws === 'OS' && hotelByDesk && has(pol.food)) return Number(pol.food);
   var v = pol[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]];
   return has(v) ? Number(v) : null;
 }
 
-/** i = {km, travelMode, workingStatus, meeting, night, hotelByDesk, publicTransport, bills: [{amt}]} */
+/** i = {km, travelMode, workingStatus, meeting, night, publicTransport, bills: [{amt}]} */
 function calcExpense(i, pol) {
   var ta = i.workingStatus !== 'HQ' || TA_ON_HQ;           // Policy: no TA for local (HQ) working
   var pt = i.travelMode === 'Public Transport';
   var fare = ta && !pt ? r2(Math.round(Number(i.km) || 0) * farePerKm(pol, i.travelMode)) : 0;
   var pub = ta && pt ? r2(i.publicTransport) : 0;
-  var da = daFor(pol, i.workingStatus, i.hotelByDesk);
+  var da = daFor(pol, i.workingStatus);
   var meet = i.meeting && pol ? r2(pol.meeting) : 0;
   var night = i.night && pol ? r2(pol.night) : 0;
   var bills = r2((i.bills || []).reduce(function (a, b) { return a + (Number(b.amt) || 0); }, 0));
@@ -585,12 +583,13 @@ function masterMap() {
 }
 
 function policyFor(designation) {
+  ensureSheets();                                          // the columns below are those of the current layout
   var d = normDesig(designation);
   var hit = cachedRows('Policy').filter(function (r) { return d && normDesig(r[0]) === d; })[0];
   if (!hit) return null;
   return { designation: str(hit[0]), group: str(hit[1]), bike: hit[2], carDiesel: hit[3], carCng: hit[4], carPetrol: hit[5],
-           daHQ: hit[6], daEXHQ: hit[7], daOS: hit[8], food: hit[9], meeting: hit[10], night: hit[11],
-           maxDay: hit[12], maxMonth: hit[13] };
+           daHQ: hit[6], daEXHQ: hit[7], daOS: hit[8], meeting: hit[9], night: hit[10],
+           maxDay: hit[11], maxMonth: hit[12] };
 }
 
 /** ASM / RSM of an employee, from the Master sheet */
@@ -695,8 +694,11 @@ function config(req, s) {
 
 // ---------------------------------------------------------------- attendance
 
-/** req.days = [{date:'yyyy-MM-dd', status:'Present'|'Late'|'Leave', startedAt: ms}] */
-/** From the phone: req.days = [{date, status: Present|Late|Leave|Off, dayStatus, startedAt}] */
+/**
+ * From the phone: req.days = [{date, status: Present|Late|Leave|Off, dayStatus, startedAt}].
+ * Nothing is marked by itself: Leave counts only when the person chose a leave status. Older app versions
+ * still send an automatic Leave at 9:30; it is ignored, and a day with nothing chosen gets no row.
+ */
 function saveAttendance(req, s) {
   var names = statusList().map(function (x) { return x.name; });
   var days = (req.days || []).filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d.date); });
@@ -705,8 +707,12 @@ function saveAttendance(req, s) {
   try {
     ensureSheets();
     days.forEach(function (d) {
+      var chosen = names.indexOf(d.dayStatus) >= 0 ? statusRule(d.dayStatus) : null, st = str(d.status);
+      if (['Present', 'Late', 'Leave', 'Off'].indexOf(st) < 0 || (st === 'Leave' && !(chosen && chosen.countsAs === 'Leave'))) st = '';
+      if (!st && !chosen) return;
       var f = findDay(s.email, d.date), v = f ? f.v : newDay(s.email, d.date), det = details(v), changed = !f;
-      if (['Present', 'Late', 'Leave', 'Off'].indexOf(d.status) >= 0 && det.att !== d.status) { det.att = d.status; changed = true; }
+      if (st && det.att !== st) { det.att = st; changed = true; }
+      if (!st && chosen.countsAs === 'Present' && (det.att === 'Leave' || det.att === 'Off') && !lockedDay(v)) { delete det.att; changed = true; }
       if (names.indexOf(d.dayStatus) >= 0 && v[D.dayStatus] !== d.dayStatus && !lockedDay(v)) {
         v[D.dayStatus] = d.dayStatus; det.statusAt = Date.now(); changed = true;
       }
@@ -881,7 +887,7 @@ function saveExpense(req, s) {
     var ws = daOnly ? 'HQ' : req.workingStatus, mode = daOnly ? '' : req.travelMode;
     if (WORK_STATUSES.indexOf(ws) < 0) return err('Choose HQ, EX-HQ or OS');
     if (!daOnly && TRAVEL_MODES.indexOf(mode) < 0) return err('Choose how you travelled');
-    if (daFor(pol, ws, req.hotelByDesk === true) === null) return err(ws + ' DA is not filled in the Policy sheet. Please contact the admin');
+    if (daFor(pol, ws) === null) return err(ws + ' DA is not filled in the Policy sheet. Please contact the admin');
     if (/^Car/.test(mode)) {
       var cs = carStatus(s.email, month(date), date, monthRows(s.email, month(date)));
       if (cs.left <= 0) return err('Not eligible for car on this date. ' +
@@ -890,7 +896,7 @@ function saveExpense(req, s) {
 
     var km = daOnly ? 0 : dayKm(det.trips).km;
     var c = calcExpense({ km: km, travelMode: mode, workingStatus: ws, meeting: req.meeting === true, night: req.night === true,
-      hotelByDesk: req.hotelByDesk === true, publicTransport: daOnly ? 0 : req.publicTransport, bills: bills }, pol);
+      publicTransport: daOnly ? 0 : req.publicTransport, bills: bills }, pol);
     var team = teamOf(emp.empCode, master), wanted = (req['with'] || []).map(str).slice(0, 10), codes = [], withNames = [];
     if (req.withAsm === true && team.asmCode) wanted.push(team.asmCode);   // older app
     if (req.withRsm === true && team.rsmCode) wanted.push(team.rsmCode);
@@ -954,7 +960,7 @@ function recalculateWaiting() {
     if (!pol || !ws) return;
     var x = det.x || {}, km = mode && det.trips.length ? dayKm(det.trips).km : Math.round(Number(v[D.km]) || 0);
     var c = calcExpense({ km: mode ? km : 0, travelMode: mode, workingStatus: ws, meeting: Number(v[D.meet]) > 0, night: Number(v[D.night]) > 0,
-      hotelByDesk: ws === 'OS' && has(pol.food) && Number(v[D.da]) === Number(pol.food), publicTransport: x.pt || 0, bills: det.bills }, pol);
+      publicTransport: x.pt || 0, bills: det.bills }, pol);
     var nv = v.slice();
     nv[D.km] = mode ? km : v[D.km]; nv[D.rate] = c.travelFare ? farePerKm(pol, mode) : ''; nv[D.fare] = r2(c.travelFare + c.publicTransport);
     nv[D.da] = c.da; nv[D.total] = c.grandTotal;
@@ -1113,8 +1119,8 @@ function decide(req, s) {
 
 /**
  * The approver checks and corrects an expense that waits for them: working status (DA), meeting, night travel,
- * hotel, and the bills (amount, remark, remove). Travel fare (km x rate, bus / train fare) is never changed.
- * req = {id: 'email|date', workingStatus, meeting, night, hotelByDesk, bills: [{keep: n, amt, remark}], approve}
+ * and the bills (amount, remark, remove). Travel fare (km x rate, bus / train fare) is never changed.
+ * req = {id: 'email|date', workingStatus, meeting, night, bills: [{keep: n, amt, remark}], approve}
  * Every change is written down (who, when, what) and the employee is told.
  */
 function editExpense(req, s) {
@@ -1134,8 +1140,7 @@ function editExpense(req, s) {
     if (!pol) return err('Designation "' + v[D.desig] + '" is not in the Policy sheet');
     var mode = str(v[D.mode]), ws = mode ? str(req.workingStatus) : str(v[D.ws]) || 'HQ';
     if (WORK_STATUSES.indexOf(ws) < 0) return err('Choose HQ, EX-HQ or OS');
-    var hotel = ws === 'OS' && req.hotelByDesk === true;
-    if (daFor(pol, ws, hotel) === null) return err(ws + ' DA is not filled in the Policy sheet');
+    if (daFor(pol, ws) === null) return err(ws + ' DA is not filled in the Policy sheet');
     var bills = [], bad = false;
     (req.bills || []).slice(0, 4).forEach(function (b) {
       var old = det.bills[Number(b.keep) - 1], a = Number(b.amt);
@@ -1144,7 +1149,7 @@ function editExpense(req, s) {
     });
     if (bad) return err('Every bill needs an amount more than 0 (remove the bill instead)');
     var c = calcExpense({ km: Number(v[D.km]) || 0, travelMode: mode, workingStatus: ws, meeting: req.meeting === true && !!mode,
-      night: req.night === true && !!mode, hotelByDesk: hotel, publicTransport: x.pt || 0, bills: bills }, pol);
+      night: req.night === true && !!mode, publicTransport: x.pt || 0, bills: bills }, pol);
     var fare = Number(v[D.fare]) || 0, total = r2(fare + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
     var ch = [], rsx = function (a) { return '₹' + (Number(a) || 0); };
     if (ws !== str(v[D.ws])) ch.push('Working status ' + (v[D.ws] || '-') + ' → ' + ws);
@@ -1243,14 +1248,14 @@ function carRequest(req, s) {
 var MEMO = {};
 function cachedRows(name) {
   if (MEMO[name]) return MEMO[name];
-  var cache = CacheService.getScriptCache(), key = 'rows_' + name;
+  var cache = CacheService.getScriptCache(), key = 'rows2_' + name;
   var hit = cache.get(key);
   if (hit) return (MEMO[name] = JSON.parse(hit));
   var rows = rowsOf(name), text = JSON.stringify(rows);
   if (text.length < 90000) cache.put(key, text, CACHE_SECONDS);
   return (MEMO[name] = rows);
 }
-function dropCache(name) { delete MEMO[name]; CacheService.getScriptCache().remove('rows_' + name); }
+function dropCache(name) { delete MEMO[name]; CacheService.getScriptCache().remove('rows2_' + name); }
 
 // ---------------------------------------------------------------- team report (admin / ASM / RSM screen) and export
 
@@ -1704,7 +1709,7 @@ function shortPlace(addr) {
 
 /** Creates missing sheets. Checked at most every 10 minutes (and once per request), so normal calls skip it. */
 function ensureSheets(force) {
-  if (!force && (MEMO.__sheets || CacheService.getScriptCache().get('sheets_ok_v3'))) { MEMO.__sheets = 1; return; }
+  if (!force && (MEMO.__sheets || CacheService.getScriptCache().get('sheets_ok_v4'))) { MEMO.__sheets = 1; return; }
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   Object.keys(HEADERS).forEach(function (name) {
     var sh = ss.getSheetByName(name);
@@ -1723,10 +1728,36 @@ function ensureSheets(force) {
       sh.getRange(1, 1, 1, HEADERS[name].length).setValues([HEADERS[name]]).setFontWeight('bold');
     }
   });
+  removeFoodAllowance(ss.getSheetByName('Policy'));
   var def = ss.getSheetByName('Sheet1');
   if (def && def.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(def);
   MEMO.__sheets = 1;
-  CacheService.getScriptCache().put('sheets_ok_v3', '1', 600);
+  CacheService.getScriptCache().put('sheets_ok_v4', '1', 600);
+}
+
+/**
+ * One time: the Policy sheet has no Food Allowance column any more, and DA Outstation of the ASM group is the new one.
+ * A DA Outstation that was already changed by hand is kept. Does nothing once the column is gone.
+ */
+var NEW_DA_OS = { 'TDM': [1500, 550], 'ASM': [1600, 600], 'Sr. ASM': [1700, 600] };   // designation: [old, new]
+function removeFoodAllowance(sh) {
+  var lock = LockService.getDocumentLock();
+  lock.waitLock(20000);
+  try {
+    var all = sh.getDataRange().getValues(), head = all[0].map(str);
+    var food = head.map(function (h) { return /^Food Allowance/i.test(h); }).indexOf(true), os = head.indexOf('DA Outstation');
+    if (food < 0) return;
+    if (os >= 0) all.forEach(function (r, i) {
+      Object.keys(NEW_DA_OS).forEach(function (name) {
+        if (i && normDesig(r[0]) === normDesig(name) && Number(r[os]) === NEW_DA_OS[name][0]) sh.getRange(i + 1, os + 1).setValue(NEW_DA_OS[name][1]);
+      });
+    });
+    sh.deleteColumn(food + 1);
+    SpreadsheetApp.flush();
+    dropCache('Policy');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function sheet(name) { return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name); }

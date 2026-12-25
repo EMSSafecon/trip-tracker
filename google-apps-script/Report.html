@@ -222,21 +222,20 @@ function farePerKm(pol, mode) {
   return key && pol ? Number(pol[key]) || 0 : 0;
 }
 
-/** DA for the day. Outstation with the hotel booked by the Travel Desk = Food Allowance only (policy). */
-function daFor(pol, ws, hotelByDesk) {
+/** DA for the day, from the Policy sheet */
+function daFor(pol, ws) {
   if (!pol) return null;
-  if (ws === 'OS' && hotelByDesk && has(pol.food)) return Number(pol.food);
   var v = pol[{ 'HQ': 'daHQ', 'EX-HQ': 'daEXHQ', 'OS': 'daOS' }[ws]];
   return has(v) ? Number(v) : null;
 }
 
-/** i = {km, travelMode, workingStatus, meeting, night, hotelByDesk, publicTransport, bills: [{amt}]} */
+/** i = {km, travelMode, workingStatus, meeting, night, publicTransport, bills: [{amt}]} */
 function calcExpense(i, pol) {
   var ta = i.workingStatus !== 'HQ' || TA_ON_HQ;           // Policy: no TA for local (HQ) working
   var pt = i.travelMode === 'Public Transport';
   var fare = ta && !pt ? r2(Math.round(Number(i.km) || 0) * farePerKm(pol, i.travelMode)) : 0;
   var pub = ta && pt ? r2(i.publicTransport) : 0;
-  var da = daFor(pol, i.workingStatus, i.hotelByDesk);
+  var da = daFor(pol, i.workingStatus);
   var meet = i.meeting && pol ? r2(pol.meeting) : 0;
   var night = i.night && pol ? r2(pol.night) : 0;
   var bills = r2((i.bills || []).reduce(function (a, b) { return a + (Number(b.amt) || 0); }, 0));
@@ -438,7 +437,7 @@ function draw() {
       '<b>' + esc(pf.name) + '</b><div class="mut">' + esc(pf.empCode) + ' &nbsp;•&nbsp; ' + esc(pf.designation) + ' &nbsp;•&nbsp; HQ ' + esc(pf.hq) + '</div>' +
       (pf.asmName || pf.rsmName ? '<div class="mut">' + (pf.asmName ? 'ASM: ' + esc(pf.asmName) : '') + (pf.asmName && pf.rsmName ? ' &nbsp;•&nbsp; ' : '') + (pf.rsmName ? 'RSM: ' + esc(pf.rsmName) : '') + '</div>' : '') + '</div></section>';
     if (pol) h += '<details class="card pol"><summary>📋 My travel policy (' + esc(pol.designation) + ')</summary><table class="tot">' +
-      [['DA HQ', rs(pol.daHQ)], ['DA EX-HQ', rs(pol.daEXHQ)], ['DA Outstation', rs(pol.daOS)]].concat(has(pol.food) ? [['Food (hotel by Travel Desk)', rs(pol.food)]] : [])
+      [['DA HQ', rs(pol.daHQ)], ['DA EX-HQ', rs(pol.daEXHQ)], ['DA Outstation', rs(pol.daOS)]]
       .concat([['Meeting allowance', rs(pol.meeting)], ['Night travel', rs(pol.night)], ['Bike', '₹' + pol.bike + '/km'], ['Car', '₹' + pol.carDiesel + (pol.carPetrol != pol.carDiesel ? ' – ' + pol.carPetrol : '') + '/km']])
       .concat(has(pol.maxDay) ? [['Max km', pol.maxDay + ' per day, ' + pol.maxMonth + ' per month']] : [])
       .map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</table>' +
@@ -485,7 +484,7 @@ function drawDay() {
   else if (d.ds) h += '<p style="margin:-4px 0 12px">Day status: <b>' + esc(d.ds) + '</b></p>';
   if (!d.trips.length) h += '<p class="mut" style="margin-bottom:14px">' + (d.running ? 'The trip is still running. It will show here after END TRIP.'
     : d.rule && !d.rule.needsTrip ? 'No trip is needed for ' + esc(d.ds) + '.'
-    : d.label === 'Leave' ? 'No trip was started by 9:30 AM and no status was chosen, so this day is marked as Leave.' : 'No trip is saved for this date.') + '</p>';
+    : d.label === 'Leave' ? 'This day is marked as Leave.' : 'No trip is saved for this date.') + '</p>';
   d.trips.forEach(function (t, i) {
     var link = function (u, lab) { return /^https:\/\//.test(u || '') ? ' <a target="_blank" rel="noopener" href="' + esc(u) + '">' + lab + '</a>' : ''; };
     h += '<section class="card"><h2>' + (d.trips.length > 1 ? 'Trip ' + (i + 1) + ': ' : '') + 'GPS ' + kms(tripGpsKm(t)) + ', ' + dur(t.end - t.start) + '</h2>' +
@@ -527,14 +526,14 @@ function table(x, note) {
 }
 
 function formFrom(x, d) {
-  var p = profile() || {}, pol = p.policy || {};
+  var p = profile() || {};
   if (!x) return { ws: d.auto, mode: MODES.indexOf(p.travelMode) >= 0 ? p.travelMode : '', pt: '', meeting: false,
-    night: overnight(d), hotel: false, 'with': [], bills: [] };
+    night: overnight(d), 'with': [], bills: [] };
   var w = x.workingWithName || '';
   var codes = x.withCodes && x.withCodes.length ? x.withCodes.slice()
     : (p.withList || []).filter(function (o) { return o.name && w.indexOf(o.name) >= 0; }).map(function (o) { return o.code; });
   return { ws: x.workingStatus, mode: x.travelMode, pt: x.publicTransport || '', meeting: x.meetingAllow > 0, night: x.nightTravel > 0,
-    hotel: x.workingStatus === 'OS' && has(pol.food) && x.da === Number(pol.food), 'with': codes,
+    'with': codes,
     bills: x.bills.map(function (b) { return { amt: b.amt, remark: b.remark, keep: b.photo ? b.n : 0 }; }) };
 }
 
@@ -600,7 +599,7 @@ function drawExpense(d) {
   }
   box.innerHTML = '<section class="card"><h2>Fill expense</h2>' +
     '<span class="lab">Working status &nbsp;<span class="pill">Auto: ' + d.auto + '</span></span><div class="chips">' +
-      ['HQ', 'EX-HQ', 'OS'].map(function (v) { return chip('ws', v, F.ws === v, v + '<small>DA ' + rs(daFor(pol, v, v === 'OS' && F.hotel)) + '</small>'); }).join('') + '</div>' +
+      ['HQ', 'EX-HQ', 'OS'].map(function (v) { return chip('ws', v, F.ws === v, v + '<small>DA ' + rs(daFor(pol, v)) + '</small>'); }).join('') + '</div>' +
     '<p class="mut" style="margin-top:6px">' + esc(why) + '</p>' +
     '<span class="lab" style="margin-top:16px">How did you travel?</span><div class="chips">' + MODES.map(function (v) {
       var r = farePerKm(pol, v); return chip('mode', v, F.mode === v, v + (r ? '<small>₹' + r + '/km</small>' : '<small>ticket</small>')); }).join('') + '</div>' +
@@ -608,8 +607,7 @@ function drawExpense(d) {
     (F.mode === 'Public Transport' && ta ? '<label class="fld"><span>Bus / train / auto fare (₹)</span><input data-f="pt" type="number" inputmode="decimal" min="0" step="0.01" value="' + esc(F.pt) + '"></label>' : '') +
     '<span class="lab" style="margin-top:16px">Anything else today? (just tap)</span><div class="togs">' +
       tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) +
-      tog('night', '🌙', 'Night travel (overnight journey)', rs(pol.night), overnight(d) ? 'Selected because the trip ran into the night' : '') +
-      (F.ws === 'OS' && has(pol.food) ? tog('hotel', '🏨', 'Hotel booked by Travel Desk', 'DA ' + rs(pol.food), 'Then only the Food Allowance is paid') : '') + '</div>' +
+      tog('night', '🌙', 'Night travel (overnight journey)', rs(pol.night), overnight(d) ? 'Selected because the trip ran into the night' : '') + '</div>' +
     withHtml(p, chip) +
     F.bills.map(function (b, i) {
       return '<div class="bill"><div class="row"><b>🧾 Bill ' + (i + 1) + '</b><button class="ic" data-a="delbill" data-i="' + i + '" aria-label="Remove bill ' + (i + 1) + '">✕</button></div>' +
@@ -649,7 +647,7 @@ function editsHtml(x) {
 function totals(d) {
   var pol = polOf();
   var c = calcExpense({ km: d.km, travelMode: F.mode, workingStatus: F.ws, meeting: F.meeting, night: F.night,
-    hotelByDesk: F.hotel && F.ws === 'OS', publicTransport: F.pt, bills: F.bills }, pol), rate = farePerKm(pol, F.mode);
+    publicTransport: F.pt, bills: F.bills }, pol), rate = farePerKm(pol, F.mode);
   if (F.daOnly) { c.daOnly = true; c.noTA = false; }
   $('totals').innerHTML = table(c, !c.noTA && rate ? d.km + ' km × ₹' + rate : '') +
     (c.noTA ? '<p class="mut" style="margin-top:6px">Policy: no TA for HQ (local) working.</p>' : '') +
@@ -673,7 +671,7 @@ function save(btn) {
   // Show it as saved at once (worked out here with the same rules as the server); the server answer replaces it.
   var pol = polOf(), wl = profile().withList || [], keepF = F, mine = me();
   var c = calcExpense({ km: F.daOnly ? 0 : d.km, travelMode: F.mode, workingStatus: F.ws, meeting: F.meeting, night: F.night,
-    hotelByDesk: F.hotel && F.ws === 'OS', publicTransport: F.pt, bills: F.bills }, pol);
+    publicTransport: F.pt, bills: F.bills }, pol);
   var prev = R.expenses.filter(function (e) { return e.email === mine && e.date === d.date; })[0];
   var local = { id: mine + '|' + d.date, email: mine, date: d.date, fromApp: true, workingStatus: F.ws, travelMode: F.mode,
     km: F.daOnly ? 0 : Math.round(d.km), rate: c.travelFare ? farePerKm(pol, F.mode) : 0, travelFare: c.travelFare,
@@ -684,7 +682,7 @@ function save(btn) {
   var swap = function (x) { R.expenses = R.expenses.filter(function (e) { return !(e.email === mine && e.date === d.date); }).concat(x ? [x] : []); };
   swap(local); F = null; drawDay(); scrollTo(0, 0);
   call('saveExpense', { date: d.date, workingStatus: keepF.ws, travelMode: keepF.mode, publicTransport: keepF.mode === 'Public Transport' && ta ? keepF.pt : '',
-    meeting: !!keepF.meeting, night: !!keepF.night, hotelByDesk: !!(keepF.hotel && keepF.ws === 'OS'), 'with': keepF['with'],
+    meeting: !!keepF.meeting, night: !!keepF.night, 'with': keepF['with'],
     bills: keepF.bills, hqLat: d.base ? d.base.lat : '', hqLng: d.base ? d.base.lng : '' }, function (r) {
     var here = S.open && S.open.date === d.date && S.open.email === mine;
     if (!r.ok) {
@@ -1160,9 +1158,8 @@ function decide(list, action, remark) {
 // ------------------------------------------------------------------ approver checks and edits (all but the travel fare)
 var E = null;
 function startEdit(n) {
-  var it = R.approvals[n], pol = it.policy || {};
+  var it = R.approvals[n];
   E = { n: n, ws: it.workingStatus || 'HQ', meeting: it.meetingAllow > 0, night: it.nightTravel > 0,
-        hotel: it.workingStatus === 'OS' && has(pol.food) && it.da === Number(pol.food),
         bills: it.bills.map(function (b) { return { keep: b.n, amt: b.amt, remark: b.remark, photo: !!b.photo, del: false }; }) };
   S.editing = n; S.rejecting = null; drawApprovals();
   var c = $('ap' + n); if (c) c.scrollIntoView({ block: 'start' });
@@ -1170,7 +1167,7 @@ function startEdit(n) {
 function editCalc(it) {
   var pol = it.policy || {};
   var c = calcExpense({ km: it.km, travelMode: it.travelMode, workingStatus: E.ws, meeting: E.meeting && !!it.travelMode, night: E.night && !!it.travelMode,
-    hotelByDesk: E.hotel && E.ws === 'OS', publicTransport: it.publicTransport, bills: E.bills.filter(function (b) { return !b.del; }) }, pol);
+    publicTransport: it.publicTransport, bills: E.bills.filter(function (b) { return !b.del; }) }, pol);
   c.travelFare = it.travelFare; c.publicTransport = it.publicTransport;
   c.grandTotal = r2(it.travelFare + it.publicTransport + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
   return c;
@@ -1184,9 +1181,8 @@ function editorHtml(it, n) {
   return '<div class="editor"><p class="lab" style="margin-top:12px">✏️ Check and correct. The travel fare stays as claimed.</p>' +
     '<div class="lock">🔒 Travel fare <b>' + rs(it.travelFare + it.publicTransport) + '</b> <span class="mut">' + (moving ? esc(it.travelMode) + ', ' + kms(it.km) + (it.rate ? ' × ₹' + it.rate : '') : 'no travel') + '</span></div>' +
     (moving ? '<span class="lab" style="margin-top:12px">Working status</span><div class="chips">' + ['HQ', 'EX-HQ', 'OS'].map(function (v) {
-      return chip('ews', v, E.ws === v, v + '<small>DA ' + rs(daFor(pol, v, v === 'OS' && E.hotel)) + '</small>'); }).join('') + '</div>' +
-      '<div class="togs" style="margin-top:10px">' + tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) + tog('night', '🌙', 'Night travel', rs(pol.night)) +
-      (E.ws === 'OS' && has(pol.food) ? tog('hotel', '🏨', 'Hotel by Travel Desk', 'DA ' + rs(pol.food)) : '') + '</div>' : '') +
+      return chip('ews', v, E.ws === v, v + '<small>DA ' + rs(daFor(pol, v)) + '</small>'); }).join('') + '</div>' +
+      '<div class="togs" style="margin-top:10px">' + tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) + tog('night', '🌙', 'Night travel', rs(pol.night)) + '</div>' : '') +
     E.bills.map(function (b, i) {
       return '<div class="bill' + (b.del ? ' del' : '') + '"><div class="row"><b>🧾 Bill ' + b.keep + (b.del ? ' (removed)' : '') + '</b>' +
         (b.photo ? phBtn({ kind: 'bill', email: it.email, date: it.date, n: b.keep }, 'View photo', it.name + ' • ' + niceDate(it.date) + ' • Bill ' + b.keep) : '<span class="mut">no photo</span>') +
@@ -1203,7 +1199,7 @@ function saveEdit(n, approve, btn) {
   if (E.bills.some(function (b) { return !b.del && !(Number(b.amt) > 0); })) { $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">Every bill needs an amount (or remove it).</div>'; return; }
   [].slice.call(document.querySelectorAll('[data-a=esave],[data-a=ecancel]')).forEach(function (x) { x.disabled = true; });
   btn.textContent = 'Saving…';
-  call('editExpense', { id: it.id, workingStatus: E.ws, meeting: !!E.meeting, night: !!E.night, hotelByDesk: !!(E.hotel && E.ws === 'OS'), approve: !!approve,
+  call('editExpense', { id: it.id, workingStatus: E.ws, meeting: !!E.meeting, night: !!E.night, approve: !!approve,
     bills: E.bills.filter(function (b) { return !b.del; }).map(function (b) { return { keep: b.keep, amt: b.amt, remark: b.remark }; }) }, function (r) {
     if (!r.ok) { drawApprovals(); $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">' + esc(r.error) + '</div>'; return; }
     var x = Object.assign({}, r.expense, { kind: 'expense', policy: it.policy });

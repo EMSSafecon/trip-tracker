@@ -18,8 +18,8 @@ import java.util.Locale
 
 /**
  * Present / Late / Leave for every day.
- * No trip started by 9:30 AM -> the day is marked Leave and a notification is shown.
- * Starting a trip later on the same day changes Leave to Late.
+ * Only what the person chose (or a trip they started) is saved. Nothing is marked automatically:
+ * no status and no trip = nothing is saved for that day, not even Leave.
  */
 /**
  * Day statuses (Working, Leave, WFH ...). The list and its rules come from the "Day Status" sheet
@@ -53,13 +53,11 @@ object Attendance {
     /** Reminder to choose the day status, if not chosen yet */
     const val REMIND_HOUR = 9
     const val REMIND_MINUTE = 0
-    /** No trip started by this time (and no off / leave status chosen) = Leave */
+    /** A trip started after this time = Late */
     const val CUTOFF_HOUR = 9
     const val CUTOFF_MINUTE = 30
-    /** No leave is marked on this weekday */
+    /** No reminder and no Late on this weekday */
     const val WEEKLY_OFF = Calendar.SUNDAY
-
-    private const val MAX_DAYS_BACK = 31
 
     private fun prefs(c: Context) = c.getSharedPreferences("attendance", Context.MODE_PRIVATE)
     private fun who(c: Context) = Session.email(c) ?: ""
@@ -79,31 +77,10 @@ object Attendance {
         timeInMillis
     }
 
-    /**
-     * 9:30 times that are over but not decided yet.
-     * [checkedTill] = last decided 9:30 (null = app just installed, nothing before now counts).
-     */
-    fun pendingCutoffs(checkedTill: Long?, now: Long): List<Long> {
-        if (checkedTill == null) return emptyList()
-        val out = ArrayList<Long>()
-        var day = cutoffOf(now)
-        if (day > now) day = cutoffOf(plusDays(day, -1))
-        while (day > checkedTill && out.size < MAX_DAYS_BACK) {
-            out.add(0, day)
-            day = cutoffOf(plusDays(day, -1))
-        }
-        return out
-    }
-
     fun isOff(cutoff: Long, holidays: Set<String>): Boolean {
         val c = Calendar.getInstance()
         c.timeInMillis = cutoff
         return c.get(Calendar.DAY_OF_WEEK) == WEEKLY_OFF || dayKey(cutoff) in holidays
-    }
-
-    /** Was a trip running at [cutoff], or started earlier the same day? trips = (start, end) */
-    fun wasWorking(cutoff: Long, trips: List<Pair<Long, Long>>) = trips.any { (start, end) ->
-        start <= cutoff && (end >= cutoff || dayKey(start) == dayKey(cutoff))
     }
 
     /** Sets attendance (and / or the day status) of a date; keeps what is not given */
@@ -131,7 +108,7 @@ object Attendance {
             r == null -> null
             r.countsAs == "Leave" || r.countsAs == "Off" -> r.countsAs
             !r.needsTrip -> "Present"
-            old == "Leave" || old == "Off" -> null          // decided again when the trip starts
+            old == "Leave" || old == "Off" -> ""            // changed to a working status: decided when the trip starts
             else -> null
         }
         put(c, date, att, 0L, name, synced)
@@ -186,44 +163,21 @@ object Attendance {
         c.getSystemService(NotificationManager::class.java).cancel(NOTIF_ID)
     }
 
-    /** Decide every 9:30 that has passed. Safe to call any number of times. */
+    /** Older versions marked Leave by themselves at 9:30. Drops such entries from this phone; a Leave the person chose stays. */
     @Synchronized
-    fun check(c: Context) {
-        if (Api.configured && !Session.isLoggedIn(c)) return
-        val now = System.currentTimeMillis()
-        val k = "checked_" + who(c)
-        val last = if (prefs(c).contains(k)) prefs(c).getLong(k, 0L) else null
-        if (last == null) {
-            prefs(c).edit().putLong(k, now).commit()
-            return
+    fun removeAutoLeave(c: Context) {
+        val all = load(c)
+        var changed = false
+        for (k in all.keys().asSequence().toList()) {
+            val o = all.getJSONObject(k)
+            if (o.optString("status") != "Leave") continue
+            val ds = o.optString("dayStatus")
+            if (ds.isBlank()) all.remove(k)
+            else if (DayStatus.rule(c, ds)?.countsAs.let { it == null || it == "Leave" }) continue
+            else o.remove("status")
+            changed = true
         }
-        val trips = ArrayList<Pair<Long, Long>>()
-        val saved = TripStore.loadArray(c)
-        for (i in 0 until saved.length()) {
-            val o = saved.getJSONObject(i)
-            val owner = o.optString("email", "")
-            if (owner.isEmpty() || owner == who(c)) trips.add(Pair(o.getLong("start"), o.getLong("end")))
-        }
-        TripStore.runningSince(c)?.let { trips.add(Pair(it, now)) }
-
-        val holidays = Config.holidays(c)
-        var leaveToday = false
-        for (cutoff in pendingCutoffs(last, now)) {
-            val date = dayKey(cutoff)
-            val chosen = DayStatus.rule(c, dayStatus(c, date))
-            if (chosen != null && !chosen.needsTrip) {
-                // Leave, WFH, Off Duty ... chosen: no Leave marking, no notification
-                if (statusOn(c, date) == null) put(c, date, if (chosen.countsAs == "Present") "Present" else chosen.countsAs, 0L)
-            } else if (!isOff(cutoff, holidays) && statusOn(c, date) == null) {
-                if (wasWorking(cutoff, trips)) put(c, date, "Present", 0L)
-                else {
-                    put(c, date, "Leave", 0L)
-                    if (date == dayKey(now)) leaveToday = true
-                }
-            }
-            prefs(c).edit().putLong(k, cutoff).commit()
-        }
-        if (leaveToday) notifyLeave(c)
+        if (changed) prefs(c).edit().putString("days", all.toString()).commit()
     }
 
     private fun timeOn(t: Long, h: Int, m: Int): Long = Calendar.getInstance().run {
@@ -232,23 +186,21 @@ object Attendance {
         timeInMillis
     }
 
-    /** Wake up at the next 9:00 (status reminder) and 9:30 (leave check), also when the app is closed. */
+    /** Wake up at the next 9:00 (status reminder), also when the app is closed. */
     fun schedule(c: Context) {
         val am = c.getSystemService(AlarmManager::class.java)
         val now = System.currentTimeMillis()
-        listOf(Triple(930, CUTOFF_HOUR, CUTOFF_MINUTE), Triple(900, REMIND_HOUR, REMIND_MINUTE)).forEach { (code, h, m) ->
-            var at = timeOn(now, h, m)
-            if (at <= now) at = timeOn(plusDays(at, 1), h, m)
-            val pi = PendingIntent.getBroadcast(
-                c, code, Intent(c, AttendanceReceiver::class.java).putExtra("kind", if (code == 900) "remind" else "check"),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            try {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-            } catch (e: SecurityException) {
-                // Exact alarms switched off in phone settings -> may come a few minutes late
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
-            }
+        var at = timeOn(now, REMIND_HOUR, REMIND_MINUTE)
+        if (at <= now) at = timeOn(plusDays(at, 1), REMIND_HOUR, REMIND_MINUTE)
+        val pi = PendingIntent.getBroadcast(
+            c, 900, Intent(c, AttendanceReceiver::class.java).putExtra("kind", "remind"),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        try {
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        } catch (e: SecurityException) {
+            // Exact alarms switched off in phone settings -> may come a few minutes late
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         }
     }
 
@@ -264,23 +216,15 @@ object Attendance {
         val chosen = dayStatus(c)
         val rule = DayStatus.rule(c, chosen)
         if (chosen != null && (rule == null || !rule.needsTrip)) return
-        val time = String.format(Locale.US, "%d:%02d", CUTOFF_HOUR, CUTOFF_MINUTE)
         if (chosen == null) notify(c, "You have not started work today",
             "Please set your status for today: Working, Leave, WFH or other. " +
-                "If you do not set a status or start a trip by $time AM, today will be marked as Leave.", pickStatus = true)
+                "If you do not choose a status, nothing will be saved for today.", pickStatus = true)
         else notify(c, "You have not started work today",
-            "Your status is \"$chosen\", but no trip has been started. Tap START TRIP or change your status " +
-                "by $time AM, otherwise today will be marked as Leave.")
+            "Your status is \"$chosen\", but no trip has been started. Tap START TRIP, " +
+                "or change your status if you are not working today.")
     }
 
     private const val NOTIF_ID = 3
-
-    private fun notifyLeave(c: Context) {
-        val time = String.format(Locale.US, "%d:%02d", CUTOFF_HOUR, CUTOFF_MINUTE)
-        val why = dayStatus(c)?.let { "your status is \"$it\"" } ?: "no status was chosen"
-        notify(c, "You are marked on Leave today",
-            "No trip was started by $time AM and $why. If you are working, open the app and tap START TRIP.")
-    }
 
     /** [pickStatus]: tapping the notification opens the list of statuses directly */
     private fun notify(c: Context, title: String, text: String, pickStatus: Boolean = false) {
@@ -309,7 +253,7 @@ object Attendance {
     }
 }
 
-/** Runs at 9:30, after a phone restart, after an app update and when the clock is changed. */
+/** Runs at 9:00, after a phone restart, after an app update and when the clock is changed. */
 class AttendanceReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val ctx = c.applicationContext
@@ -317,7 +261,8 @@ class AttendanceReceiver : BroadcastReceiver() {
         Thread {
             try {
                 Attendance.schedule(ctx)
-                if (i.getStringExtra("kind") == "remind") Attendance.remind(ctx) else Attendance.check(ctx)
+                Attendance.removeAutoLeave(ctx)
+                if (i.getStringExtra("kind") == "remind") Attendance.remind(ctx)
                 Sync.uploadAll(ctx)
             } catch (_: Exception) {
                 // No internet: it is uploaded when the app is opened next time

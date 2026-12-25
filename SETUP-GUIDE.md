@@ -37,7 +37,7 @@ Remark · Email · Details`
 ## Approver checks and edits (ASM / RSM / Admin)
 In **Approvals** every expense shows everything: day status, HQ / EX-HQ / OS, travel mode, km × rate, each amount,
 bills with **View bill**, places, route, and earlier changes.
-- **✏️ Check & edit**: change working status (DA), meeting, night travel, hotel, and each bill's amount / remark
+- **✏️ Check & edit**: change working status (DA), meeting, night travel, and each bill's amount / remark
   (or remove a bill). The **travel fare is locked** (km × rate and bus / train fare stay as claimed).
   The total updates while you type. **Save changes** keeps it waiting; **✓ Save & approve** does both.
 - Every change is written down (who, when, what, old total) and shown to the employee, the admin and in the export;
@@ -67,15 +67,15 @@ Every working day the employee chooses a status. The list is in the **Day Status
 | Leave, Compensatory Leave | No | None | Leave |
 
 - **Expense** can be `Full`, `DA HQ` or `None`. **Counts as** can be `Present`, `Leave` or `Off`.
-- **9:00 AM**: a notification goes to people who have not started work: no status chosen, or a status that needs a trip but no trip started. It warns that the day will be marked Leave at 9:30. Not on Sunday or a holiday.
-- **9:30 AM**: if no status that needs no trip was chosen and no trip has started, the day is marked Leave.
+- **9:00 AM**: a notification goes to people who have not started work: no status chosen, or a status that needs a trip but no trip started. Not on Sunday or a holiday.
+- **Nothing is marked automatically.** If no status is chosen and no trip is started, nothing is saved in the sheet for that day (no Leave either).
 - START TRIP asks for the status first if it was not chosen (Working is pre-selected).
 - A trip on a day without a status counts as Working.
 - A past day's status can be set or corrected in **Report & Expense** (Day status box), until its expense is approved.
 
 ## 2. Policy and Master
 The **Policy** sheet is created by setup and already holds the whole Annexure-I policy:
-DA (HQ / EX-HQ / Outstation), Food Allowance, Meeting Allowance, Night Travel, rate per km and km limits
+DA (HQ / EX-HQ / Outstation), Meeting Allowance, Night Travel, rate per km and km limits
 for TVSO, VSO, TDE, Sr. VSO, TDM, ASM and Sr. ASM. When the policy changes, change the numbers in this sheet.
 (The **Rates** sheet from the earlier version is no longer used and can be deleted.)
 
@@ -175,7 +175,6 @@ Share that folder with whoever approves expenses.
 | DA | From the Policy sheet, by designation and HQ / EX-HQ / OS |
 | TA (per km / bus fare) | KM (rounded) × Rate from the Policy sheet, on every working day: HQ, EX-HQ and OS |
 | Meeting / Night travel | Employee only taps "yes", the amount comes from the policy. Night is pre-selected when the trip ran into the night |
-| Hotel booked by Travel Desk | Only ASM group (TDM, ASM, Sr. ASM) on OS days: Food Allowance instead of DA |
 | Km limit | VSO group: 150 km per day, 2400 km per month. Beyond that the report shows ⚠ "approval needed" (km are not cut) |
 | Working with | ASM / RSM name and code from the Master go to columns K and L of the expense sheet |
 
@@ -186,9 +185,9 @@ Share that folder with whoever approves expenses.
 | EX-HQ | Day total more than 20 km |
 | OS | The day's last trip ended more than 20 km (straight line) from HQ |
 | HQ location | Where most trips start. Can be set with `HQ Lat` / `HQ Lng` in the Employees sheet |
-| Leave | Status Leave / Compensatory Leave, or no status and no trip by 9:30 AM |
+| Leave | Status Leave / Compensatory Leave chosen by the employee. Never marked automatically |
 | Late | Working day, trip started after 9:30 AM |
-| Holidays | No Leave on Sundays and on dates in the **Holidays** sheet |
+| Holidays | No reminder and no Late on Sundays and on dates in the **Holidays** sheet |
 | Expense lock | Can be changed until approved. After approval it is locked. If Rejected, it can be corrected and submitted again |
 
 An employee can change the working status by hand, but the report then says "Changed by hand".
@@ -196,5 +195,4 @@ An employee can change the working status by hand, but the report then says "Cha
 To change 9:00 / 9:30 or the weekly off: top of `Attendance.kt`. To change 20 km: `HQ_LIMIT_KM` / `OS_AWAY_KM`
 in `Code.gs`, `Report.html` and `app/src/main/assets/report.html`.
 
-Keep **Battery > Unrestricted** and **Autostart** ON on the phone, otherwise the 9:00 and 9:30 notifications can come late.
-Leave is still marked as soon as the app is opened.
+Keep **Battery > Unrestricted** and **Autostart** ON on the phone, otherwise the 9:00 notification can come late.

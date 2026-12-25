@@ -145,7 +145,7 @@ class MainActivity : AppCompatActivity() {
         if (!TripStore.tracking) Updater.check(this)
         updateAccount()
         Attendance.schedule(this)
-        Attendance.check(this)
+        Attendance.removeAutoLeave(this)
         showToday()
         syncTrips()
         Push.register(this)

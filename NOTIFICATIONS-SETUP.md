@@ -7,8 +7,7 @@ After this, notifications arrive instantly, even when the app is closed:
 | An expense is submitted | Its approver (ASM / DRSM / RSM, or HR if nobody) | Approvals |
 | A car request is sent | Its approver | Approvals |
 | An expense or car request is approved / rejected | The employee (with the reason) | Calendar |
-| 9:00 AM, status not chosen or trip not started | The employee (with the Leave warning) | App (list of statuses) |
-| 9:30 AM, no status and no trip | The employee (marked Leave) | App |
+| 9:00 AM, status not chosen or trip not started | The employee | App (list of statuses) |
 
 Push uses Google Firebase (free). It is done once, by the admin, on a computer. About 15 minutes.
 
@@ -50,7 +49,7 @@ Push uses Google Firebase (free). It is done once, by the admin, on a computer. 
 15. Every approver (ASM, RSM, HR) must update the app and open it once, so the server knows their phone.
 
 ## Part F: Phone settings (needed for Realme, Oppo, Vivo, Xiaomi, Samsung)
-These phones stop background apps. Without this, the 9:00 / 9:30 notifications can be late or never come.
+These phones stop background apps. Without this, the 9:00 notification can be late or never come.
 On each phone: **Settings > Apps > Wellcon Expense** and set:
 - **Notifications**: On (all categories on)
 - **Battery**: Unrestricted / Don't optimize / Allow background activity
