@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wellcon Expense</title>
+<meta name="robots" content="noindex">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#ffffff">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wellcon Expense">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="login" hidden>
+  <img class="logo" src="logo.png" alt="Wellcon Animal Health">
+  <h1>Wellcon Expense</h1>
+  <form id="lform" novalidate>
+    <h2 id="ltitle"></h2><p id="lsub" class="mut"></p>
+    <input id="lemail" type="email" inputmode="email" autocomplete="username" autocapitalize="none" placeholder="Email address" aria-label="Email address">
+    <input id="lotp" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit OTP" aria-label="6-digit OTP" hidden>
+    <input id="lpin" class="code" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="4-digit PIN" aria-label="4-digit PIN" hidden>
+    <input id="lpin2" class="code" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Confirm PIN" aria-label="Confirm PIN" hidden>
+    <p id="lerr" class="err" role="alert" hidden></p>
+    <button id="lgo" class="btn green" type="submit">Continue</button>
+    <button id="llink" class="link" type="button" hidden></button>
+    <button id="lback" class="link mut" type="button" hidden>← Use a different email</button>
+  </form>
+</main>
+
+<main id="home" hidden>
+  <header>
+    __MARK__
+    <div class="who"><b>Wellcon Expense</b><button id="account"></button></div>
+    <button id="today" class="chip"></button>
+  </header>
+  <button id="notif" class="pill" hidden></button>
+  <div id="mapCard"><div id="map"></div>
+    <button id="mapTap" aria-label="Open the map">⤢  Tap to open map</button>
+    <button id="mapClose" hidden>✕  Close map</button></div>
+  <div class="two">
+    <div class="card num"><span>DISTANCE</span><b id="km" class="g">0.0 km</b></div>
+    <div class="card num"><span>TIME</span><b id="time">00:00:00</b></div>
+  </div>
+  <p id="stopInfo" class="pill" hidden></p>
+  <p id="keep" class="pill" hidden>📱 Keep this app open on the screen while you travel. If you lock the iPhone, open the app at every place you visit.</p>
+  <button id="go" class="btn big">▶ START TRIP</button>
+  <div class="two"><button id="openReport" class="btn black">📊 Report &amp; Expense</button><button id="loc" class="btn plain">📍 Location</button></div>
+  <div class="hh"><h2>Past trips</h2><button id="version" class="link"></button></div>
+  <div id="history"></div>
+</main>
+
+<div id="report" hidden></div>
+
+<div id="guide" hidden>
+  <img src="icon-180.png" alt="">
+  <h1>Install Wellcon Expense on your iPhone</h1>
+  <p>Open this page in Safari. It takes less than a minute.</p>
+  <ol>
+    <li>Tap <b>Share</b> (the square with an arrow). If you do not see it, tap <b>•••</b> first.</li>
+    <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
+    <li>Keep <b>Open as Web App</b> on if you see it, then tap <b>Add</b>.</li>
+    <li>Open <b>Wellcon Expense</b> from your Home Screen and log in there.</li>
+  </ol>
+  <button id="gskip" class="link">Continue without installing</button>
+</div>
+<div id="update" role="alert" hidden><span>Update available</span><button id="updLater" class="link mut">Later</button><button id="updGo" class="btn green">Update</button></div>
+<div id="toast" role="status" hidden></div>
+<script src="leaflet.js"></script>
+<script src="trip.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

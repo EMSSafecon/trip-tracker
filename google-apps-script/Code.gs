@@ -114,6 +114,9 @@ function doPost(e) {
       case 'pushToken':   out = withSession(req, savePushToken); break;
       case 'pushTest':    out = withSession(req, pushTest); break;
       case 'inbox':       out = withSession(req, inbox); break;
+      case 'webPushKey':  out = withSession(req, webPushKey); break;
+      case 'webPushOn':   out = withSession(req, webPushOn); break;
+      case 'webInbox':    out = withSession(req, webInbox); break;
       case 'report':      out = withSession(req, report); break;
       case 'saveExpense': out = withSession(req, saveExpense); break;
       case 'decide':      out = withSession(req, decide); break;
@@ -348,8 +351,9 @@ function uploadTrip(req) {
     stops.slice(0, 8).forEach(function (st) { waypoints.push(st[0] + ',' + st[1]); });
     if (t.endLat != null) waypoints.push(t.endLat + ',' + t.endLng);
 
+    var roadKm = r2((Number(t.km) || 0) + (road - straight) / 1000);
     det.trips.push({
-      start: Number(t.start), end: Number(t.end), km: r2(t.km), roadKm: r2((Number(t.km) || 0) + (road - straight) / 1000),
+      start: Number(t.start), end: Number(t.end), km: r2(t.km), roadKm: roadKm, dayExtra: 1,
       auto: !!t.auto, startLat: num(t.startLat), startLng: num(t.startLng), endLat: num(t.endLat), endLng: num(t.endLng),
       startPlace: t.startLat != null ? place(t.startLat, t.startLng) : '',
       endPlace: t.endLat != null ? place(t.endLat, t.endLng) : '',
@@ -363,7 +367,7 @@ function uploadTrip(req) {
     summarize(v, det);
     writeDay(f && f.rowNo, v, det);
     touchSession(s);
-    return { ok: true };
+    return { ok: true, km: roadKm };
   } finally {
     lock.releaseLock();
   }
@@ -488,6 +492,12 @@ var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) 
 function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 function has(v) { return v !== '' && v !== null && v !== undefined && isFinite(Number(v)); }
 
+/** Extra km for the total of a day (all its trips together). Same table in TripStore.kt and ios/trip.js. */
+function extraKm(km) {
+  km = Number(km) || 0;
+  return km > 100 ? 15 : km >= 70 ? 7 : km >= 50 ? 5 : km >= 25 ? 2 : 0;
+}
+
 /** GPS km of a trip (road corrected when the server has done it) */
 function tripGpsKm(t) { return r2(has(t.roadKm) ? t.roadKm : t.km); }
 
@@ -498,10 +508,12 @@ function dayKm(trips) {
     gps += tripGpsKm(t);
     if (has(t.meterKm)) meter += Number(t.meterKm); else allMeter = false;
   });
-  gps = Math.round(gps);                       // km are claimed in whole numbers (rounded off)
+  // The extra km come once, on the day's total. Days from before this rule (no mark on the trips) stay as they were.
+  var extra = trips.some(function (t) { return t.dayExtra || has(t.extraKm); }) ? extraKm(gps) : 0;
+  gps = Math.round(gps + extra);               // km are claimed in whole numbers (rounded off)
   meter = allMeter ? Math.round(meter) : null;
   var useMeter = KM_SOURCE === 'METER' && meter !== null;
-  return { km: useMeter ? meter : gps, gps: gps, meter: meter, source: useMeter ? 'Meter' : 'GPS',
+  return { km: useMeter ? meter : gps, gps: gps, extra: useMeter ? 0 : extra, meter: meter, source: useMeter ? 'Meter' : 'GPS',
            warn: meter !== null && Math.abs(meter - gps) > Math.max(3, gps * METER_DIFF_PCT / 100) };
 }
 
@@ -1590,22 +1602,23 @@ function lastPushProblem() {
 function sendPushes(items) {
   items = items || [];
   if (!items.length) return 0;
-  var total = 0;
+  var total = 0, web = sendWebPushes(items);          // iPhones
+  web.forEach(function (c) { total += c; });
   try {
     var cfg = pushConfig();
     if (!cfg) {
-      items.forEach(function (it) { pushLog({ title: it.title, who: it.who || '', result: 'not sent: FCM_SERVICE_ACCOUNT missing in Script Properties' }); });
-      return 0;
+      items.forEach(function (it, k) { pushLog({ title: it.title, who: it.who || '', result: web[k] ? 'sent to ' + web[k] + ' iPhone(s)' : 'not sent: FCM_SERVICE_ACCOUNT missing in Script Properties' }); });
+      return total;
     }
     var sh = sheet('Sessions'), n = sh.getLastRow();
     var rows = n < 2 ? [] : sh.getRange(2, 1, n - 1, 6).getValues(), reqs = [], where = [], owner = [], tok = null;
     items.forEach(function (it, k) {
-      it.count = 0; it.fail = '';
+      it.count = web[k]; it.fail = '';
       if (!it.to || !it.to.length) { it.fail = 'nobody to send to: ' + (it.who || 'approver') + ' has not linked their Emp Code in the app'; return; }
       var seen = {};
       rows.forEach(function (r, i) {
         var t = str(r[5]);
-        if (!t || seen[t] || it.to.indexOf(normEmail(r[1])) < 0) return;
+        if (!t || seen[t] || WEB_PUSH_HOST.test(t) || it.to.indexOf(normEmail(r[1])) < 0) return;
         seen[t] = 1;
         tok = tok || pushAccessToken(cfg);
         where.push(i + 2); owner.push(k);
@@ -1633,6 +1646,174 @@ function sendPushes(items) {
   }
   return total;
 }
+
+// ---------------------------------------------------------------- iPhone notifications (Web Push, no Firebase needed)
+// The iPhone app is a web app on the Home Screen. A push carries no text: the phone then asks webInbox with its own login.
+// Its address is kept in the Push Token column of Sessions, like the Android token.
+
+var WEB_PUSH_HOST = /^https:\/\/([a-z0-9-]+\.)*(push\.apple\.com|fcm\.googleapis\.com|push\.services\.mozilla\.com)\//;
+
+function webPushKey(req, s) { return { ok: true, key: vapid().pub }; }
+
+function webPushOn(req, s) {
+  var url = str(req.endpoint);
+  if (url.length > 600 || !WEB_PUSH_HOST.test(url)) return err('Notifications are not supported on this phone');
+  var row = sessionRow(s), sh = sheet('Sessions'), n = sh.getLastRow();
+  if (!row) return err('Please log in again');
+  // The same phone with an older login: only the newest login gets notifications
+  if (n > 1) sh.getRange(2, 6, n - 1, 1).getValues().forEach(function (r, i) {
+    if (i + 2 !== row && str(r[0]) === url) sh.getRange(i + 2, 6).setValue('');
+  });
+  sh.getRange(row, 6).setValue(url);
+  return { ok: true };
+}
+
+/** The last notifications of this person (kept 6 hours) */
+function webInbox(req, s) {
+  var list = JSON.parse(CacheService.getScriptCache().get('web_' + s.email) || '[]'), since = Number(req.since) || 0;
+  return { ok: true, items: list.filter(function (x) { return x.at > since; }), last: list[0] || null };
+}
+
+/** Sends to the iPhones of the people in items. Returns how many per item. Never throws. */
+function sendWebPushes(items) {
+  var counts = items.map(function () { return 0; });
+  try {
+    var sh = sheet('Sessions'), n = sh.getLastRow(), cache = CacheService.getScriptCache();
+    if (n < 2) return counts;
+    var rows = sh.getRange(2, 1, n - 1, 6).getValues().map(function (r, i) { return { row: i + 2, email: normEmail(r[1]), url: str(r[5]) }; })
+      .filter(function (r) { return WEB_PUSH_HOST.test(r.url); });
+    var reqs = [], owner = [], where = [];
+    if (!rows.length) return counts;
+    items.forEach(function (it, k) {
+      var told = {}, seen = {};
+      rows.forEach(function (r) {
+        if ((it.to || []).indexOf(r.email) < 0 || seen[r.url]) return;
+        seen[r.url] = 1;
+        if (!told[r.email]) {
+          told[r.email] = 1;
+          var list = JSON.parse(cache.get('web_' + r.email) || '[]');
+          list.unshift({ at: Math.max(Date.now(), list.length ? list[0].at + 1 : 0), title: str(it.title).slice(0, 100), body: str(it.body).slice(0, 300), open: it.open || '' });
+          cache.put('web_' + r.email, JSON.stringify(list.slice(0, 10)), 21600);
+        }
+        reqs.push({ url: r.url, method: 'post', payload: '', muteHttpExceptions: true, headers: { TTL: '86400', Urgency: 'high',
+          Authorization: 'vapid t=' + vapidToken(/^https:\/\/[^\/]+/.exec(r.url)[0], r.email) + ', k=' + vapid().pub } });
+        owner.push(k); where.push(r.row);
+      });
+    });
+    if (reqs.length) UrlFetchApp.fetchAll(reqs).forEach(function (res, i) {
+      var code = res.getResponseCode();
+      if (code >= 200 && code < 300) counts[owner[i]]++;
+      else if (code === 404 || code === 410) sh.getRange(where[i], 6).setValue('');     // removed from the Home Screen
+      else console.log('iPhone push ' + code + ': ' + res.getContentText().slice(0, 200));
+    });
+  } catch (e) { console.log('iPhone push failed: ' + e.message); }
+  return counts;
+}
+
+/**
+ * The 9:00 AM reminder for iPhones (Android phones do it themselves).
+ * Needs a trigger: Triggers > Add Trigger > remindIphones > Time-driven > Minutes timer > Every 10 minutes.
+ * It does its work once a day, between 9:00 and 9:30, and returns at once at any other time.
+ */
+function remindIphones() {
+  var now = new Date(), hm = Number(Utilities.formatDate(now, TZ, 'HHmm')), today = Utilities.formatDate(now, TZ, 'yyyy-MM-dd');
+  if (hm < 900 || hm >= 930) return 0;
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('REMINDED') === today) return 0;
+  props.setProperty('REMINDED', today);
+  if (Utilities.formatDate(now, TZ, 'u') === '7') return 0;                    // Sunday
+  ensureSheets();
+  if (holidays().indexOf(today) >= 0) return 0;
+  var sh = sheet('Sessions'), n = sh.getLastRow(), day = {}, seen = {}, items = [];
+  if (n < 2) return 0;
+  daysBetween(today, today).forEach(function (v) { day[normEmail(v[D.email])] = v; });
+  sh.getRange(2, 1, n - 1, 6).getValues().forEach(function (r) {
+    var email = normEmail(r[1]), v = day[email];
+    if (!email || seen[email] || !WEB_PUSH_HOST.test(str(r[5]))) return;
+    seen[email] = 1;
+    var det = v ? details(v) : { trips: [] }, chosen = v ? str(v[D.dayStatus]) : '', rule = chosen ? statusRule(chosen) : null;
+    if (det.att || det.trips.length || (chosen && !(rule && rule.needsTrip))) return;
+    items.push({ to: [email], who: email, open: 'status', title: 'You have not started work today',
+      body: chosen ? 'Your status is "' + chosen + '", but no trip has been started. Tap START TRIP, or change your status if you are not working today.'
+        : 'Please set your status for today: Working, Leave, WFH or other. If you do not choose a status, nothing will be saved for today.' });
+  });
+  return items.length ? sendPushes(items) : 0;
+}
+
+/** Who is sending (VAPID, ES256). Kept 5 hours. */
+function vapidToken(origin, email) {
+  var cache = CacheService.getScriptCache(), key = 'vapid_' + origin, old = cache.get(key);
+  if (old) return old;
+  var admin = employees().filter(function (e) { return e.access === 'ALL'; })[0];
+  var part = function (o) { return b64url(JSON.stringify(o)); };
+  var text = part({ typ: 'JWT', alg: 'ES256' }) + '.' +
+    part({ aud: origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'mailto:' + (admin ? admin.email : email) });
+  var jwt = text + '.' + ecSign(text, vapid().key);
+  cache.put(key, jwt, 5 * 3600);
+  return jwt;
+}
+
+function vapidSecret() {
+  var props = PropertiesService.getScriptProperties(), s = props.getProperty('VAPID_SECRET');
+  if (!s) { s = Utilities.getUuid() + Utilities.getUuid(); props.setProperty('VAPID_SECRET', s); }
+  return s;
+}
+function vapid() {
+  if (MEMO.__vapid) return MEMO.__vapid;
+  var props = PropertiesService.getScriptProperties(), one = BigInt(1), n = ecCurve().n;
+  var key = ecNumber(Utilities.computeHmacSha256Signature('vapid-key', vapidSecret())) % (n - one) + one;
+  var pub = props.getProperty('VAPID_PUB');
+  if (!pub) {
+    var q = ecTimes(key);
+    pub = ecB64([4].concat(ecBytes(q[0]), ecBytes(q[1])));
+    props.setProperty('VAPID_PUB', pub);
+  }
+  return (MEMO.__vapid = { key: key, pub: pub });
+}
+
+// Apps Script has no ES256 signing, so the P-256 arithmetic is here (same as in EMS)
+function ecCurve() {
+  return { p: BigInt('0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff'),
+    n: BigInt('0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551'),
+    g: [BigInt('0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296'),
+        BigInt('0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5')] };
+}
+function ecMod(a, m) { var r = a % m; return r < BigInt(0) ? r + m : r; }
+function ecInverse(a, m) {
+  var r0 = m, r1 = ecMod(a, m), t0 = BigInt(0), t1 = BigInt(1), q, x;
+  while (r1) { q = r0 / r1; x = r0 - q * r1; r0 = r1; r1 = x; x = t0 - q * t1; t0 = t1; t1 = x; }
+  return ecMod(t0, m);
+}
+/** k x G */
+function ecTimes(k) {
+  var c = ecCurve(), p = c.p, zero = BigInt(0), one = BigInt(1), two = BigInt(2), three = BigInt(3);
+  var add = function (a, b) {
+    if (!a) return b;
+    if (!b) return a;
+    var s;
+    if (a[0] === b[0]) {
+      if (ecMod(a[1] + b[1], p) === zero) return null;
+      s = (three * a[0] * a[0] - three) * ecInverse(two * a[1], p);
+    } else s = (b[1] - a[1]) * ecInverse(b[0] - a[0], p);
+    s = ecMod(s, p);
+    var x = ecMod(s * s - a[0] - b[0], p);
+    return [x, ecMod(s * (a[0] - x) - a[1], p)];
+  };
+  var out = null, step = c.g;
+  while (k > zero) { if (k & one) out = add(out, step); step = add(step, step); k = k >> one; }
+  return out;
+}
+function ecSign(text, key) {
+  var n = ecCurve().n, one = BigInt(1), z = ecNumber(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text));
+  for (var i = 0; ; i++) {
+    var k = ecNumber(Utilities.computeHmacSha256Signature('vapid-k|' + i + '|' + text, vapidSecret())) % (n - one) + one;
+    var r = ecTimes(k)[0] % n, s = ecMod(ecInverse(k, n) * (z + r * key), n);
+    if (r && s) return ecB64(ecBytes(r).concat(ecBytes(s)));
+  }
+}
+function ecNumber(bytes) { return BigInt('0x' + bytes.map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('')); }
+function ecBytes(v) { return v.toString(16).padStart(64, '0').match(/../g).map(function (h) { return parseInt(h, 16); }); }
+function ecB64(bytes) { return b64url(bytes.map(function (b) { return b > 127 ? b - 256 : b; })); }   // Apps Script bytes are -128..127
 
 /**
  * Run this from the Apps Script editor (select checkNotifications ▸ Run, then open the Execution log).

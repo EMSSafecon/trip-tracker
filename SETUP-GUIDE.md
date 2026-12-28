@@ -175,6 +175,7 @@ Share that folder with whoever approves expenses.
 | DA | From the Policy sheet, by designation and HQ / EX-HQ / OS |
 | TA (per km / bus fare) | KM (rounded) × Rate from the Policy sheet, on every working day: HQ, EX-HQ and OS |
 | Meeting / Night travel | Employee only taps "yes", the amount comes from the policy. Night is pre-selected when the trip ran into the night |
+| Extra km | Added once to the total of the day (all trips of the day together), and the fare is on that total: 25 to below 50 km = +2, 50 to below 70 = +5, 70 to 100 = +7, more than 100 = +15. Days from before this rule are not changed. Table: `extraKm` in `Code.gs`, `Report.html` (both copies), `TripStore.kt` and `ios/trip.js` |
 | Km limit | VSO group: 150 km per day, 2400 km per month. Beyond that the report shows ⚠ "approval needed" (km are not cut) |
 | Working with | ASM / RSM name and code from the Master go to columns K and L of the expense sheet |
 

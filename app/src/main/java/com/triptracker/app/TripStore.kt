@@ -93,6 +93,21 @@ object TripStore {
         if (c != null) Attendance.onTripStart(c, startTime)
     }
 
+    /** Extra km for the total of a day (all its trips together). Same table as extraKm() in Code.gs / Report.html and ios/trip.js. */
+    fun extraKm(km: Double): Int = when {
+        km > 100 -> 15
+        km >= 70 -> 7
+        km >= 50 -> 5
+        km >= 25 -> 2
+        else -> 0
+    }
+
+    /** km of a saved trip; once uploaded, the km the server worked out (with the road distance where GPS was off) */
+    fun tripKm(o: JSONObject) = o.optDouble("finalKm", o.optDouble("km", 0.0))
+
+    /** Saved after the extra km rule came? Older days keep their km. */
+    fun hasDayExtra(o: JSONObject) = o.optBoolean("dayExtra", false) || o.has("extraKm")
+
     /** For the timer: running time while tracking, fixed duration once ended */
     fun elapsedMs(): Long = when {
         tracking && startTime > 0 -> System.currentTimeMillis() - startTime
@@ -301,6 +316,7 @@ object TripStore {
         o.put("start", startTime)
         o.put("end", endTime)
         o.put("km", distanceM / 1000.0)
+        o.put("dayExtra", true)
         o.put("pts", ptsJson(points))
         o.put("stops", stopsJson(stops))
         o.put("gaps", gapsJson(gaps))
@@ -336,13 +352,14 @@ object TripStore {
 
     /** Mark a trip as uploaded to the Google Sheet. */
     @Synchronized
-    fun markSynced(c: Context, start: Long, email: String) {
+    fun markSynced(c: Context, start: Long, email: String, finalKm: Double = -1.0) {
         val arr = loadArray(c)
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
             if (o.optLong("start") == start) {
                 o.put("synced", true)
                 o.put("email", email)
+                if (finalKm >= 0) o.put("finalKm", finalKm)
             }
         }
         prefs(c).edit().putString("list", arr.toString()).commit()

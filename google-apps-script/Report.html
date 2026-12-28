@@ -192,6 +192,12 @@ var METER_DIFF_PCT = 20; // meter and GPS differ by more than this % (and 3 km) 
 function r2(v) { return Math.round((Number(v) || 0) * 100) / 100; }
 function has(v) { return v !== '' && v !== null && v !== undefined && isFinite(Number(v)); }
 
+/** Extra km for the total of a day (all its trips together). Same table in TripStore.kt and ios/trip.js. */
+function extraKm(km) {
+  km = Number(km) || 0;
+  return km > 100 ? 15 : km >= 70 ? 7 : km >= 50 ? 5 : km >= 25 ? 2 : 0;
+}
+
 /** GPS km of a trip (road corrected when the server has done it) */
 function tripGpsKm(t) { return r2(has(t.roadKm) ? t.roadKm : t.km); }
 
@@ -202,10 +208,12 @@ function dayKm(trips) {
     gps += tripGpsKm(t);
     if (has(t.meterKm)) meter += Number(t.meterKm); else allMeter = false;
   });
-  gps = Math.round(gps);                       // km are claimed in whole numbers (rounded off)
+  // The extra km come once, on the day's total. Days from before this rule (no mark on the trips) stay as they were.
+  var extra = trips.some(function (t) { return t.dayExtra || has(t.extraKm); }) ? extraKm(gps) : 0;
+  gps = Math.round(gps + extra);               // km are claimed in whole numbers (rounded off)
   meter = allMeter ? Math.round(meter) : null;
   var useMeter = KM_SOURCE === 'METER' && meter !== null;
-  return { km: useMeter ? meter : gps, gps: gps, meter: meter, source: useMeter ? 'Meter' : 'GPS',
+  return { km: useMeter ? meter : gps, gps: gps, extra: useMeter ? 0 : extra, meter: meter, source: useMeter ? 'Meter' : 'GPS',
            warn: meter !== null && Math.abs(meter - gps) > Math.max(3, gps * METER_DIFF_PCT / 100) };
 }
 
@@ -474,7 +482,7 @@ function drawDay() {
   var h = '';
   if (d.email !== me()) h += '<p style="margin-bottom:10px"><b>' + esc(nameOf(d.email)) + '</b></p>';
   if (S.note) h += '<div class="msg">' + esc(S.note) + '</div>';
-  h += '<p style="margin-bottom:12px">' + tag(d.label) + (d.late ? ' ' + tag('Late') : '') + (d.trips.length ? ' &nbsp;<b>' + kms(d.km) + '</b> <span class="mut">(' + d.dk.source + ')</span>' : '') +
+  h += '<p style="margin-bottom:12px">' + tag(d.label) + (d.late ? ' ' + tag('Late') : '') + (d.trips.length ? ' &nbsp;<b>' + kms(d.km) + '</b> <span class="mut">(' + d.dk.source + (d.dk.extra ? ' ' + (d.km - d.dk.extra) + ' + ' + d.dk.extra + ' extra' : '') + (d.trips.length > 1 ? ', ' + d.trips.length + ' trips' : '') + ')</span>' : '') +
     (d.att && d.att.startedAt ? ' <span class="mut">&nbsp;Started at ' + time(d.att.startedAt) + '</span>' : '') + '</p>';
   if (d.trips.length && d.dk.meter !== null) h += '<p class="mut" style="margin:-6px 0 12px">Meter ' + kms(d.dk.meter) + ' &nbsp;•&nbsp; GPS ' + kms(d.dk.gps) + '</p>';
   if (d.dk.warn) h += '<div class="msg">Meter and GPS km differ by ' + Math.round(Math.abs(d.dk.meter - d.dk.gps) / Math.max(d.dk.gps, 0.1) * 100) + '%. Please check the meter photos.</div>';

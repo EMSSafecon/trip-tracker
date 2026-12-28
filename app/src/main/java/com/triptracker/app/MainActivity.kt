@@ -484,9 +484,28 @@ class MainActivity : AppCompatActivity() {
             history.addView(t)
             return
         }
+        // All trips of a day count as one total; the extra km come on that total (same as the sheet)
+        val byDay = (0 until arr.length()).map { arr.getJSONObject(it) }.groupBy { fmtDate(it.getLong("start")) + "|" + it.optString("email") }
+        var lastDay = ""
         for (idx in arr.length() - 1 downTo 0) {
             val o = arr.getJSONObject(idx)
-            val km = o.getDouble("km")
+            val day = fmtDate(o.getLong("start")) + "|" + o.optString("email")
+            if (day != lastDay) {
+                lastDay = day
+                val list = byDay[day] ?: listOf(o)
+                val sum = list.sumOf { TripStore.tripKm(it) }
+                val extra = if (list.any { TripStore.hasDayExtra(it) }) TripStore.extraKm(sum) else 0
+                val head = TextView(this)
+                head.text = "${fmtDate(o.getLong("start"))}   •   Day total ${Math.round(sum + extra)} km" +
+                        (if (extra > 0) " (${Math.round(sum + extra) - extra} + $extra extra)" else "") +
+                        (if (list.size > 1) "   •   ${list.size} trips" else "")
+                head.setTextColor(0xFF00795A.toInt())
+                head.textSize = 14.5f
+                head.setTypeface(null, android.graphics.Typeface.BOLD)
+                head.setPadding(8, 28, 8, 0)
+                history.addView(head)
+            }
+            val km = TripStore.tripKm(o)
             val start = o.getLong("start")
             val end = o.getLong("end")
             val stops = TripStore.parseStops(o.optJSONArray("stops"))

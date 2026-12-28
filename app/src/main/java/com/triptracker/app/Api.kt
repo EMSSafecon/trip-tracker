@@ -206,8 +206,8 @@ object Sync {
             if (owner.isNotEmpty() && owner != email) continue   // someone else's trip on this phone
             // Waiting for the end meter reading (asked when the app is opened), at most 2 days
             if (TripStore.needsEndOdo(o) && System.currentTimeMillis() - o.getLong("end") < 48 * 3600_000L) continue
-            Api.uploadTrip(token, toUpload(o, withPhotos = true))
-            TripStore.markSynced(c, o.getLong("start"), email)
+            val r = Api.uploadTrip(token, toUpload(o, withPhotos = true))
+            TripStore.markSynced(c, o.getLong("start"), email, r.optDouble("km", -1.0))
             Photos.delete(o.optString("startOdoPhoto"))
             Photos.delete(o.optString("endOdoPhoto"))
             count++
@@ -240,6 +240,8 @@ object Sync {
         t.put("start", o.getLong("start"))
         t.put("end", o.getLong("end"))
         t.put("km", o.optDouble("km", 0.0))
+        t.put("dayExtra", TripStore.hasDayExtra(o))     // for the report on the phone
+        if (o.has("finalKm")) t.put("roadKm", o.getDouble("finalKm"))
         t.put("auto", o.optBoolean("auto", false))
         t.put("stops", o.optJSONArray("stops") ?: JSONArray())
         val pts = o.optJSONArray("pts")

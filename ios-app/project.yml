@@ -1,0 +1,44 @@
+# Xcode project of the iPhone app (made by XcodeGen in GitHub Actions). www = output of ios/build.py
+name: WellconExpense
+options:
+  bundleIdPrefix: com.wellcon
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  WellconExpense:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: www
+        type: folder
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wellcon.expense
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Wellcon Expense
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIUserInterfaceStyle: Light
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIBackgroundModes: [location]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+          UISceneConfigurations: {}
+        ITSAppUsesNonExemptEncryption: false
+        NSLocationWhenInUseUsageDescription: Your route is recorded from START TRIP to END TRIP, also when the iPhone is locked, to work out the km of your travel expense.
+        NSLocationAlwaysAndWhenInUseUsageDescription: With Always, the km of a running trip are counted even if iOS closes the app. Nothing is recorded when no trip is running.
+        NSCameraUsageDescription: To take photos of your bills and vehicle RC.
+        NSPhotoLibraryUsageDescription: To attach photos of your bills and vehicle RC.
