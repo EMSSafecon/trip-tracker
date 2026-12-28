@@ -1,0 +1,54 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.go.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check that Pages is on
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null 2>&1; then
+            echo "::error::GitHub Pages is off. Open Settings > Pages, set Source to 'GitHub Actions', then run this again."
+            exit 1
+          fi
+
+      - name: Build
+        env:
+          SHEET_API_URL: ${{ secrets.SHEET_API_URL }}
+        run: |
+          if [ -z "$SHEET_API_URL" ]; then
+            echo "::error::SHEET_API_URL secret not found. Add it in Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          python3 ios/build.py "$RUNNER_TEMP/site"
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/site
+
+      - name: Publish
+        id: go
+        uses: actions/deploy-pages@v4
+
+      - name: Link for staff
+        run: echo "iPhone link - ${{ steps.go.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
