@@ -262,7 +262,7 @@ function pinLogin(req) {
     }
     cache.remove('vt_' + req.verifyToken);
     var token = Utilities.getUuid() + Utilities.getUuid();
-    sheet('Sessions').appendRow([hash(token, 'session'), email, req.device || '', now, now]);
+    saveSession(hash(token, 'session'), email, req.device || '', now);
     return { ok: true, token: token, email: email };
   } finally {
     lock.releaseLock();
@@ -299,7 +299,7 @@ function loginPin(req) {
     var now = new Date();
     sheet('Users').getRange(u.row, 5, 1, 2).setValues([[now, req.device || 'Web']]);
     var token = Utilities.getUuid() + Utilities.getUuid();
-    sheet('Sessions').appendRow([hash(token, 'session'), email, req.device || 'Web', now, now]);
+    saveSession(hash(token, 'session'), email, req.device || 'Web', now);
     return { ok: true, token: token, email: email };
   } finally {
     lock.releaseLock();
@@ -310,8 +310,15 @@ function loginPin(req) {
 function logout(req, s) {
   CacheService.getScriptCache().remove('ses_' + hash(req.token, 'session'));
   var row = sessionRow(s);
-  if (row) sheet('Sessions').getRange(row, 1, 1, 6).setValues([['', s.email, s.device, '', 'Logged out ' +
-    Utilities.formatDate(new Date(), TZ, 'dd-MM-yyyy HH:mm'), '']]);
+  if (row) {
+    var cell = sheet('Sessions').getRange(row, 1), left = str(cell.getValue()).split(' ').filter(function (k) { return k && k !== s.h; });
+    if (left.length) {                                               // still logged in on another computer
+      cell.setValue(left.join(' '));
+      sheet('Sessions').getRange(row, 6).setValue('');
+    }
+    else sheet('Sessions').getRange(row, 1, 1, 6).setValues([['', s.email, s.device, '', 'Logged out ' +
+      Utilities.formatDate(new Date(), TZ, 'dd-MM-yyyy HH:mm'), '']]);
+  }
   return { ok: true };
 }
 
@@ -326,6 +333,7 @@ function me(req) {
 function uploadTrip(req) {
   var s = findSession(req.token);
   if (!s) return { ok: false, auth: false, error: 'Logged out. Please log in again' };
+  s.token = req.token;
   var t = req.trip;
   if (!t || !t.start || !t.end) return err('Bad trip data');
 
@@ -1994,13 +2002,33 @@ function findUser(email) {
 }
 
 /** Login check of every call. Kept 1 hour in the cache, so most calls do not search the Sessions sheet (faster). */
+/**
+ * One row per person and device in Sessions: a new login updates that row, no new row is added.
+ * Token Hash holds the last 5 logins of the row, so the same person can use two computers ("Web") at once.
+ * Extra rows of the same person and device (from earlier versions) are merged into it. Called with the script lock held.
+ */
+function saveSession(h, email, device, now) {
+  var sh = sheet('Sessions'), n = sh.getLastRow(), rows = [];
+  if (n > 1) sh.getRange(2, 1, n - 1, 6).getValues().forEach(function (v, i) {
+    if (normEmail(v[1]) === email && str(v[2]) === str(device)) rows.push({ row: i + 2, v: v });
+  });
+  if (!rows.length) { sh.appendRow([h, email, device, now, now, '']); return; }
+  var hashes = [h], push = '';
+  rows.slice().reverse().forEach(function (x) {                      // newest first
+    str(x.v[0]).split(' ').forEach(function (k) { if (k && hashes.indexOf(k) < 0) hashes.push(k); });
+    push = push || str(x.v[5]);
+  });
+  sh.getRange(rows[0].row, 1, 1, 6).setValues([[hashes.slice(0, 5).join(' '), email, device, now, now, push]]);
+  for (var i = rows.length - 1; i > 0; i--) sh.deleteRow(rows[i].row);
+}
+
 function findSession(token) {
   if (!token) return null;
   var h = hash(token, 'session'), cache = CacheService.getScriptCache(), hit = cache.get('ses_' + h);
   if (hit) return JSON.parse(hit);
   var sh = sheet('Sessions');
   if (!sh || sh.getLastRow() < 2) return null;
-  var cell = sh.getRange('A:A').createTextFinder(h).matchEntireCell(true).findNext();
+  var cell = sh.getRange('A:A').createTextFinder(h).findNext();
   if (!cell) return null;
   var v = sh.getRange(cell.getRow(), 1, 1, 5).getValues()[0];
   var s = { row: cell.getRow(), email: v[1], device: v[2], h: h };
@@ -2010,7 +2038,7 @@ function findSession(token) {
 /** Before writing to the session row: it must still be this login (rows may have been moved by hand) */
 function sessionRow(s) {
   var sh = sheet('Sessions');
-  if (s.h && str(sh.getRange(s.row, 1).getValue()) !== s.h) {
+  if (s.h && str(sh.getRange(s.row, 1).getValue()).split(' ').indexOf(s.h) < 0) {
     CacheService.getScriptCache().remove('ses_' + s.h);
     var again = findSession(s.token || '');
     if (!again) return 0;
@@ -2019,7 +2047,10 @@ function sessionRow(s) {
   return s.row;
 }
 
-function touchSession(s) { sheet('Sessions').getRange(s.row, 5).setValue(new Date()); }
+function touchSession(s) {
+  var row = sessionRow(s);
+  if (row) sheet('Sessions').getRange(row, 5).setValue(new Date());
+}
 
 function normEmail(e) {
   e = String(e || '').trim().toLowerCase();
