@@ -559,6 +559,18 @@ function calcExpense(i, pol) {
            noTA: !ta, grandTotal: r2(fare + pub + (da || 0) + meet + night + bills) };
 }
 
+/**
+ * Travel fare after the approver corrected the km. The rate stays the one of the claim (Policy rate if it has none).
+ * i = {km, oldKm, fare, rate, travelMode, workingStatus}; when the km are not changed, the fare stays as claimed.
+ */
+function editedFare(i, pol) {
+  var km = Number(i.km) || 0, rate = Number(i.rate) || farePerKm(pol, i.travelMode);
+  if (km === (Number(i.oldKm) || 0)) return { km: km, rate: Number(i.rate) || 0, fare: r2(i.fare) };
+  km = Math.round(km);
+  var fare = i.travelMode !== 'Public Transport' && (i.workingStatus !== 'HQ' || TA_ON_HQ) ? r2(km * rate) : 0;
+  return { km: km, rate: fare ? rate : 0, fare: fare };
+}
+
 /** Policy km limits: travel beyond needs approval from the Regional Head */
 function limitNotes(pol, km, monthKm) {
   var n = [];
@@ -668,8 +680,7 @@ function publicProfile(e, full, master) {
     var t = teamOf(e.empCode, master);
     p.asmName = t.asmName; p.rsmName = t.rsmName;
     p.withList = withOptions(e.empCode, master);
-    var ap = approverFor(e.empCode, master || masterMap());
-    p.approver = ap.name + (ap.role ? ' (' + ap.role + ')' : '');
+    p.approver = approverNames(e.empCode, master || masterMap());
   }
   return p;
 }
@@ -819,7 +830,10 @@ function report(req, s) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || from > to) return err('Bad dates');
   if (fromDayKey(to) - fromDayKey(from) > 93 * 86400000) return err('Please choose at most 3 months');
   ensureSheets();
-  var people = visibleEmails(s.email), all = daysBetween(from, to);
+  var people = visibleEmails(s.email), q = approvalQueue(s.email);
+  // Approvers also get the last days before the month, so what was decided at the end of last month still shows on the 1st
+  var start = q.isApprover ? dayKey(new Date(fromDayKey(from).getTime() - DECIDED_DAYS_BEFORE * 86400000)) : from;
+  var read = daysBetween(start, to), all = read.filter(function (v) { return dayKey(v[D.date]) >= from; });
   var rows = all.filter(function (v) { return people[normEmail(v[D.email])]; });
   var trips = [], attendance = [], expenses = [];
   rows.forEach(function (v) {
@@ -828,12 +842,13 @@ function report(req, s) {
     if (det.att || v[D.dayStatus]) attendance.push(dayView(v));
     if (str(v[D.exStatus])) expenses.push(expenseView(v));
   });
-  var me = people[s.email], q = approvalQueue(s.email);
+  var me = people[s.email];
   var mine = rows.filter(function (v) { return normEmail(v[D.email]) === s.email; });
   return { ok: true, email: s.email, admin: isAdmin(s.email), profile: me.empCode ? me : null, holidays: holidays(), statuses: statusList(),
            people: Object.keys(people).map(function (k) { return people[k]; }),
            trips: trips, attendance: attendance, expenses: expenses,
            isApprover: q.isApprover, approvals: q.items, others: q.others,
+           decided: q.isApprover ? recentDecisions(s.email, read, start, to) : [],
            car: me.empCode ? carStatus(s.email, from.slice(0, 7), '', mine) : null, claimedBy: claimedWithMe(s.email, me.empCode, all) };
 }
 
@@ -862,10 +877,10 @@ function expenseView(v, det) {
            nightTravel: Number(v[D.night]) || 0, publicTransport: pt, billsTotal: Number(v[D.bills]) || 0,
            grandTotal: Number(v[D.total]) || 0,
            bills: det.bills.map(function (b, i) { return { n: i + 1, amt: b.amt, remark: b.remark, photo: b.photo }; }),
-           withCodes: det.with || [], edits: x.edits || [],
+           withCodes: det.with || [], edits: x.edits || [], kmClaimed: has(x.km0) ? Number(x.km0) : null,
            state: st, approver: str(v[D.approver]), submitted: x.at ? dayKey(new Date(x.at)) : '',
            decided: st === 'Approved' || st === 'Rejected'
-             ? { action: st, by: str(x.by), at: x.byAt ? dayKey(new Date(x.byAt)) : '', remark: str(v[D.remark]) } : null };
+             ? { action: st, by: str(x.by), at: x.byAt ? dayKey(new Date(x.byAt)) : '', ms: Number(x.byAt) || 0, remark: str(v[D.remark]) } : null };
 }
 
 // ---------------------------------------------------------------- day expense
@@ -932,14 +947,13 @@ function saveExpense(req, s) {
       else if (b.keep >= 1 && det.bills[b.keep - 1]) photo = det.bills[b.keep - 1].photo || '';
       return { amt: r2(b.amt), remark: str(b.remark).slice(0, 200), photo: photo };
     });
-    var ap = approverFor(emp.empCode, master);
 
     v[D.empCode] = emp.empCode; v[D.name] = prof.name; v[D.desig] = prof.designation; v[D.hq] = prof.hq;
     var rate = c.travelFare ? farePerKm(pol, mode) : '';
     v[D.ws] = ws; v[D.mode] = mode; v[D.km] = km; v[D.rate] = rate; v[D.fare] = r2(c.travelFare + c.publicTransport);
     v[D.da] = c.da; v[D.meet] = c.meetingAllow; v[D.night] = c.nightTravel;
     v[D.bills] = c.billsTotal; v[D.total] = c.grandTotal; v[D.withName] = safe(withNames.join(', '));
-    v[D.exStatus] = 'Submitted'; v[D.approver] = ap.name + (ap.role ? ' (' + ap.role + ')' : ''); v[D.remark] = '';
+    v[D.exStatus] = 'Submitted'; v[D.approver] = approverNames(emp.empCode, master); v[D.remark] = '';
     det.x = { pt: c.publicTransport, at: Date.now() };
     det['with'] = codes;
     writeDay(f.rowNo, v, det);
@@ -978,7 +992,7 @@ function recalculateWaiting() {
     if (st !== 'Submitted' && st !== 'Rejected') return;
     var pol = policyFor(v[D.desig]), det = details(v), mode = str(v[D.mode]), ws = str(v[D.ws]);
     if (!pol || !ws) return;
-    var x = det.x || {}, km = mode && det.trips.length ? dayKm(det.trips).km : Math.round(Number(v[D.km]) || 0);
+    var x = det.x || {}, km = mode && det.trips.length && !has(x.km0) ? dayKm(det.trips).km : Math.round(Number(v[D.km]) || 0);   // km corrected by the approver stay
     var c = calcExpense({ km: mode ? km : 0, travelMode: mode, workingStatus: ws, meeting: Number(v[D.meet]) > 0, night: Number(v[D.night]) > 0,
       publicTransport: x.pt || 0, bills: det.bills }, pol);
     var nv = v.slice();
@@ -1026,22 +1040,67 @@ function savePhoto(dataUrl, name) {
 
 /**
  * Who approves this employee's expenses and car requests.
- * VSO group (TVSO, VSO, TDE, Sr. VSO): ASM -> DRSM -> RSM -> Admin.
- * ASM group (TDM, ASM, Sr. ASM):        RSM -> DRSM -> Admin.
+ * VSO group (TVSO, VSO, TDE, Sr. VSO): ASM and RSM, both at the same time (no ASM: DRSM and RSM). None: Admin.
+ * ASM group (TDM, ASM, Sr. ASM):        RSM (no RSM: DRSM). None: Admin.
+ * One decision is enough: whoever approves or rejects first decides it for both.
  * Admin = anyone with Report Access "ALL" in the Employees sheet (HR).
+ * Returns [{code, name, role}], at least one.
  */
-function approverFor(code, master) {
+function approversFor(code, master) {
   var m = master[str(code).toLowerCase()];
-  if (!m) return { code: '', name: 'Admin', role: '' };
+  if (!m) return [{ code: '', name: 'Admin', role: '' }];
   var pol = policyFor(m.designation);
   var group = pol ? pol.group : (/vso|tde/i.test(m.designation) ? 'VSO' : 'ASM');
-  var chain = group === 'VSO' ? ['asm', 'drsm', 'rsm'] : ['rsm', 'drsm'];
-  for (var i = 0; i < chain.length; i++) {
-    var c = m[chain[i] + 'Code'];
-    if (c) return { code: c, name: m[chain[i] + 'Name'] || c, role: chain[i].toUpperCase() };
-  }
-  return { code: '', name: 'Admin', role: '' };
+  var roles = group === 'VSO' ? [m.asmCode ? 'asm' : 'drsm', 'rsm'] : [m.rsmCode ? 'rsm' : 'drsm'], out = [];
+  roles.forEach(function (r) {
+    var c = m[r + 'Code'];
+    if (c && !out.some(function (o) { return o.code.toLowerCase() === c.toLowerCase(); })) out.push({ code: c, name: m[r + 'Name'] || c, role: r.toUpperCase() });
+  });
+  return out.length ? out : [{ code: '', name: 'Admin', role: '' }];
 }
+
+/** 'Name (ASM) / Name (RSM)' */
+function approverNames(code, master) {
+  return approversFor(code, master).map(function (a) { return a.name + (a.role ? ' (' + a.role + ')' : ''); }).join(' / ');
+}
+
+/** As what this person may decide for the employee: 'ASM', 'DRSM', 'RSM' or 'Admin'. '' = may not decide */
+function decidesAs(code, myCode, admin, master) {
+  var hit = myCode && approversFor(code, master).filter(function (a) { return a.code.toLowerCase() === myCode; })[0];
+  return hit ? hit.role : admin ? 'Admin' : '';
+}
+
+var DECIDED_DAYS_BEFORE = 10;   // the Approvals tab shows decisions of the month on screen and this many days before it
+var DECIDED_MAX = 100;
+
+/** One decided expense or car request, for the "Approved / rejected" list of every approver */
+function decidedDay(v, det) {
+  var x = expenseView(v, det);
+  return { kind: 'expense', id: x.id, name: x.name, empCode: x.empCode, designation: x.designation, date: x.date, workingStatus: x.workingStatus,
+           km: x.km, grandTotal: x.grandTotal, state: x.state, approver: x.approver, edits: x.edits, decided: x.decided };
+}
+function decidedCar(v) {
+  var at = v[12] ? new Date(v[12]) : null;
+  return { kind: 'car', id: str(v[0]), name: str(v[3]), empCode: str(v[2]), designation: str(v[4]), month: monthKey(v[5]), state: str(v[10]),
+           decided: { action: str(v[10]), by: str(v[11]), at: at ? dayKey(at) : '', ms: at ? at.getTime() : 0, remark: str(v[13]) } };
+}
+
+/** What was decided in this person's team, newest first: the ASM and the RSM both see it, with the name of who decided */
+function recentDecisions(email, rows, from, to) {
+  var me = employee(email), master = masterMap(), admin = isAdmin(email), out = [];
+  var myCode = me && me.empCode ? me.empCode.toLowerCase() : '';
+  var mine = function (code) { return admin || inTeam(code, myCode, master); };
+  rows.forEach(function (v) {
+    var st = str(v[D.exStatus]);
+    if ((st === 'Approved' || st === 'Rejected') && mine(v[D.empCode])) out.push(decidedDay(v));
+  });
+  rowsOf('CarRequests').forEach(function (v) {
+    var st = str(v[10]), mon = monthKey(v[5]);
+    if ((st === 'Approved' || st === 'Rejected') && mon >= month(from) && mon <= month(to) && mine(v[2])) out.push(decidedCar(v));
+  });
+  return out.sort(function (a, b) { return b.decided.ms - a.decided.ms; }).slice(0, DECIDED_MAX);
+}
+function alreadyText(d) { return 'Already ' + d.state.toLowerCase() + (d.decided.by ? ' by ' + d.decided.by : ''); }
 
 function isAdmin(email) {
   var e = employee(email);
@@ -1065,84 +1124,102 @@ function approvalQueue(email) {
   if (!isApprover) return { isApprover: false, items: [], others: [] };
   var memo = {}, decider = function (code) {
     var k = str(code).toLowerCase();
-    if (!(k in memo)) memo[k] = approverFor(k, master);
+    if (!(k in memo)) memo[k] = { mine: !!decidesAs(k, myCode, admin, master), names: approverNames(k, master) };
     return memo[k];
   };
   var items = [], others = [];
   waitingDays().forEach(function (v) {
     var ap = decider(v[D.empCode]), x = expenseView(v);
-    x.kind = 'expense';
+    x.kind = 'expense'; x.approver = ap.names;
     x.policy = policyFor(v[D.desig]);
-    if (admin || (!!myCode && ap.code.toLowerCase() === myCode)) { if (items.length < 300) items.push(x); }
+    if (ap.mine) { if (items.length < 300) items.push(x); }
     else if (inTeam(v[D.empCode], myCode, master) && others.length < 300) others.push(x);
   });
   rowsOf('CarRequests').forEach(function (v) {
     if (str(v[10]) !== 'Pending') return;
     var it = { kind: 'car', id: str(v[0]), empCode: str(v[2]), name: str(v[3]), designation: str(v[4]), month: monthKey(v[5]),
-               rcPhoto: str(v[6]), requested: dayKey(v[7]), approver: str(v[9]) };
-    if (admin || (!!myCode && decider(v[2]).code.toLowerCase() === myCode)) items.push(it);
+               rcPhoto: str(v[6]), requested: dayKey(v[7]), approver: decider(v[2]).names };
+    if (decider(v[2]).mine) items.push(it);
     else if (inTeam(v[2], myCode, master)) others.push(it);
   });
   var order = function (a, b) { return (a.date || a.month) < (b.date || b.month) ? -1 : 1; };
   return { isApprover: true, items: items.sort(order), others: others.sort(order) };
 }
 
-/** req = {items: [{kind: 'expense'|'car', id}], decision: 'Approved'|'Rejected', remark} */
+/**
+ * req = {items: [{kind: 'expense'|'car', id}], decision: 'Approved'|'Rejected', remark}
+ * The first decision counts for every approver. If someone else was faster, nothing is changed and `decided` says who it was.
+ */
 function decide(req, s) {
   var action = str(req.decision), remark = str(req.remark).slice(0, 300);
   if (action !== 'Approved' && action !== 'Rejected') return err('Bad action');
   if (action === 'Rejected' && !remark) return err('Please write the reason for rejecting');
   var items = (req.items || []).slice(0, 300);
   if (!items.length) return err('Nothing selected');
-  var lock = LockService.getScriptLock(), told = {};
+  var lock = LockService.getScriptLock(), told = {}, roles = {};
   lock.waitLock(30000);
   try {
     ensureSheets();
     var me = employee(s.email), master = masterMap(), admin = isAdmin(s.email);
     var myCode = me && me.empCode ? me.empCode.toLowerCase() : '';
     var myName = (master[myCode] && master[myCode].name) || (me && me.name) || s.email;
-    var allowed = function (code) { return admin || (!!myCode && approverFor(code, master).code.toLowerCase() === myCode); };
-    var done = 0, now = new Date();
+    var done = 0, now = new Date(), decided = [], late = [];
     var cr = sheet('CarRequests'), cars = rowsOf('CarRequests'), days = sheet('Days');
     items.forEach(function (it) {
       if (it.kind === 'expense') {
         var k = str(it.id).split('|'), f = k.length === 2 ? findDay(k[0], k[1]) : null;
-        if (!f || f.v[D.exStatus] !== 'Submitted' || !allowed(f.v[D.empCode])) return;
-        var det = details(f.v);
-        det.x = det.x || {}; det.x.by = myName; det.x.byAt = now.getTime();
-        days.getRange(f.rowNo, D.exStatus + 1).setValue(action);
-        days.getRange(f.rowNo, D.remark + 1).setValue(safe(remark));
+        var role = f && decidesAs(f.v[D.empCode], myCode, admin, master), st = f && str(f.v[D.exStatus]);
+        if (!role) return;
+        if (st === 'Approved' || st === 'Rejected') { late.push(decidedDay(f.v)); return; }
+        if (st !== 'Submitted') return;
+        var det = details(f.v), by = myName + ' (' + role + ')';
+        det.x = det.x || {}; det.x.by = by; det.x.byAt = now.getTime();
+        f.v[D.exStatus] = action; f.v[D.approver] = by; f.v[D.remark] = safe(remark);      // Approver = who decided
+        days.getRange(f.rowNo, D.exStatus + 1, 1, 3).setValues([[action, by, f.v[D.remark]]]);
         days.getRange(f.rowNo, D.details + 1).setValue(JSON.stringify(det));
+        decided.push(decidedDay(f.v, det)); roles[k[0]] = role;
         (told[k[0]] = told[k[0]] || []).push(niceDay(k[1]) + ' ₹' + (Number(f.v[D.total]) || 0));
         done++;
       } else if (it.kind === 'car') {
         for (var j = 0; j < cars.length; j++) {
           if (str(cars[j][0]) !== str(it.id)) continue;
-          if (str(cars[j][10]) !== 'Pending' || !allowed(cars[j][2])) break;
-          cr.getRange(j + 2, 11, 1, 4).setValues([[action, myName, now, safe(remark)]]);
+          var as = decidesAs(cars[j][2], myCode, admin, master), was = str(cars[j][10]);
+          if (!as) break;
+          if (was === 'Approved' || was === 'Rejected') { late.push(decidedCar(cars[j])); break; }
+          if (was !== 'Pending') break;
+          var set = [action, myName + ' (' + as + ')', now, safe(remark)];
+          cr.getRange(j + 2, 11, 1, 4).setValues([set]);
+          decided.push(decidedCar(cars[j].slice(0, 10).concat(set))); roles[normEmail(cars[j][1])] = as;
           (told[normEmail(cars[j][1])] = told[normEmail(cars[j][1])] || []).push('Car for ' + monthKey(cars[j][5]));
           done++; break;
         }
       }
     });
-    if (!done) return err('Nothing could be changed. It may already be decided, or it is not in your approval list');
-    return { ok: true, done: done };
+    var lateNote = late.length === 1 ? late[0].name + ': ' + alreadyText(late[0])
+      : late.length ? late.length + ' were already decided by someone else' : '';
+    if (!done) {
+      var no = err(late.length === 1 ? alreadyText(late[0]) : lateNote || 'Nothing could be changed. It is not in your approval list');
+      no.decided = late;
+      return no;
+    }
+    return { ok: true, done: done, decided: decided.concat(late), note: lateNote };
   } finally {
     lock.releaseLock();
     sendPushes(Object.keys(told).map(function (email) {
       var list = told[email];
-      return { to: [email], who: email, open: 'cal', title: (list.length > 1 ? list.length + ' items ' : '') + action + ' by ' + myName,
+      return { to: [email], who: email, open: 'cal', title: (list.length > 1 ? list.length + ' items ' : '') + action + ' by ' + myName + ' (' + roles[email] + ')',
                body: list.slice(0, 5).join(', ') + (action === 'Rejected' && remark ? ' — ' + remark : '') };
     }));
   }
 }
 
 /**
- * The approver checks and corrects an expense that waits for them: working status (DA), meeting, night travel,
- * and the bills (amount, remark, remove). Travel fare (km x rate, bus / train fare) is never changed.
- * req = {id: 'email|date', workingStatus, meeting, night, bills: [{keep: n, amt, remark}], approve}
+ * The approver checks and corrects an expense that waits for them: km, working status (DA), meeting, night travel,
+ * and the bills (amount, remark, remove). New km = new travel fare (km x rate). A bus / train fare is never changed.
+ * req = {id: 'email|date', km (left out = not changed), workingStatus, meeting, night, bills: [{keep: n, amt, remark}], approve}
  * Every change is written down (who, when, what) and the employee is told.
  */
+var MAX_EDIT_KM = 2000;
 function editExpense(req, s) {
   var lock = LockService.getScriptLock(), push = null;
   lock.waitLock(30000);
@@ -1154,8 +1231,15 @@ function editExpense(req, s) {
     var k = str(req.id).split('|'), f = k.length === 2 ? findDay(normEmail(k[0]), k[1]) : null;
     if (!f) return err('Expense not found');
     var v = f.v, det = details(v), x = det.x || {}, oldTotal = Number(v[D.total]) || 0;
+    var role = decidesAs(v[D.empCode], myCode, admin, master);
+    if (!role) return err('This expense is not in your approval list');
+    if (v[D.exStatus] === 'Approved' || v[D.exStatus] === 'Rejected') {
+      var was = decidedDay(v, det), no = err(alreadyText(was));
+      no.decided = [was];
+      return no;
+    }
     if (v[D.exStatus] !== 'Submitted') return err('Only an expense that is waiting for approval can be changed');
-    if (!(admin || (!!myCode && approverFor(v[D.empCode], master).code.toLowerCase() === myCode))) return err('This expense is not in your approval list');
+    myName += ' (' + role + ')';
     var pol = policyFor(v[D.desig]);
     if (!pol) return err('Designation "' + v[D.desig] + '" is not in the Policy sheet');
     var mode = str(v[D.mode]), ws = mode ? str(req.workingStatus) : str(v[D.ws]) || 'HQ';
@@ -1168,10 +1252,19 @@ function editExpense(req, s) {
       bills.push({ amt: r2(a), remark: str(b.remark).slice(0, 200), photo: old.photo || '' });
     });
     if (bad) return err('Every bill needs an amount more than 0 (remove the bill instead)');
-    var c = calcExpense({ km: Number(v[D.km]) || 0, travelMode: mode, workingStatus: ws, meeting: req.meeting === true && !!mode,
+    var oldKm = Number(v[D.km]) || 0, newKm = oldKm, pt = Number(x.pt) || 0;
+    if (mode && req.km !== undefined && req.km !== null) {
+      newKm = str(req.km) === '' ? NaN : Number(req.km);
+      if (!isFinite(newKm) || newKm < 0 || newKm > MAX_EDIT_KM) return err('Enter the km (0 to ' + MAX_EDIT_KM + ')');
+    }
+    var oldFare = r2((Number(v[D.fare]) || 0) - pt);
+    var tf = editedFare({ km: newKm, oldKm: oldKm, fare: oldFare, rate: v[D.rate], travelMode: mode, workingStatus: ws }, pol);
+    var c = calcExpense({ km: tf.km, travelMode: mode, workingStatus: ws, meeting: req.meeting === true && !!mode,
       night: req.night === true && !!mode, publicTransport: x.pt || 0, bills: bills }, pol);
-    var fare = Number(v[D.fare]) || 0, total = r2(fare + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
+    var fare = r2(tf.fare + pt), total = r2(fare + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
     var ch = [], rsx = function (a) { return '₹' + (Number(a) || 0); };
+    if (tf.km !== oldKm) ch.push('KM ' + oldKm + ' → ' + tf.km);
+    if (tf.fare !== oldFare) ch.push('Travel fare ' + rsx(oldFare) + ' → ' + rsx(tf.fare));
     if (ws !== str(v[D.ws])) ch.push('Working status ' + (v[D.ws] || '-') + ' → ' + ws);
     if (Number(c.da) !== Number(v[D.da])) ch.push('DA ' + rsx(v[D.da]) + ' → ' + rsx(c.da));
     if (Number(c.meetingAllow) !== (Number(v[D.meet]) || 0)) ch.push('Meeting ' + rsx(v[D.meet]) + ' → ' + rsx(c.meetingAllow));
@@ -1182,16 +1275,20 @@ function editExpense(req, s) {
       else if (r2(nb.amt) !== Number(b.amt) || str(nb.remark).slice(0, 200) !== b.remark) ch.push('Bill ' + (i + 1) + ' ' + rsx(b.amt) + ' → ' + rsx(nb.amt) + (str(nb.remark) !== b.remark ? ' (' + str(nb.remark) + ')' : ''));
     });
     if (!ch.length && !req.approve) return err('Nothing was changed');
+    if (tf.km !== oldKm) {
+      if (!has(x.km0)) x.km0 = oldKm;                      // the km as claimed
+      v[D.km] = tf.km; v[D.rate] = tf.rate || ''; v[D.fare] = fare;
+    }
     v[D.ws] = ws; v[D.da] = c.da; v[D.meet] = c.meetingAllow; v[D.night] = c.nightTravel; v[D.bills] = c.billsTotal; v[D.total] = total;
     det.bills = bills;
     det.x = x;
     if (ch.length) x.edits = (x.edits || []).concat([{ by: myName, at: Date.now(), what: ch.join('; '), from: oldTotal }]).slice(-10);
-    if (req.approve) { v[D.exStatus] = 'Approved'; v[D.remark] = ''; x.by = myName; x.byAt = Date.now(); }
+    if (req.approve) { v[D.exStatus] = 'Approved'; v[D.approver] = myName; v[D.remark] = ''; x.by = myName; x.byAt = Date.now(); }
     writeDay(f.rowNo, v, det);
     push = { to: [normEmail(v[D.email])], who: normEmail(v[D.email]), open: 'cal',
              title: (req.approve ? 'Approved' + (ch.length ? ' with changes' : '') : 'Expense changed') + ' by ' + myName,
              body: niceDay(k[1]) + ' • ₹' + total + (ch.length ? ' — ' + ch.join('; ') : '') };
-    return { ok: true, expense: expenseView(v, det), changes: ch };
+    return { ok: true, expense: expenseView(v, det), changes: ch, decided: req.approve ? [decidedDay(v, det)] : [] };
   } finally {
     lock.releaseLock();
     if (push) sendPushes([push]);
@@ -1248,13 +1345,13 @@ function carRequest(req, s) {
       dropCache('Employees');
     }
     if (!rc) return err('Please add a photo of the vehicle RC');
-    var ap = approverFor(emp.empCode, master);
+    var aps = approversFor(emp.empCode, master);
     try {
       sendPushes([{ to: approverEmails(emp.empCode, master), who: approverLabel(emp.empCode, master), title: 'Car request', open: 'appr',
                     body: prof.name + ' wants to work by car in ' + month + ' (' + CAR_DAYS_PER_APPROVAL + ' days)' }]);
     } catch (e) {}
     sheet('CarRequests').appendRow(['CAR-' + Utilities.getUuid().slice(0, 8), s.email, emp.empCode, prof.name, prof.designation,
-      "'" + month, rc, now, ap.code, ap.name, 'Pending', '', '', '']);
+      "'" + month, rc, now, aps.map(function (a) { return a.code; }).join(' / '), approverNames(emp.empCode, master), 'Pending', '', '', '']);
     return { ok: true, car: carStatus(s.email, month, '', rows) };
   } finally {
     lock.releaseLock();
@@ -1506,14 +1603,16 @@ function pushTest(req, s) {
   }
   var emp = employee(s.email);
   if (emp && emp.empCode) {
-    var master = masterMap(), ap = approverFor(emp.empCode, master);
-    var to = approverEmails(emp.empCode, master), label = approverLabel(emp.empCode, master);
+    var master = masterMap();
+    approversFor(emp.empCode, master).forEach(function (ap) {
+    var to = emailsOf(ap, master), label = labelOf(ap);
     if (!to.length) lines.push('✗ Your approver (' + label + ') has not opened the app with this Emp Code yet, so they cannot be notified.');
     else {
       var phones = tokensOf(to);
       lines.push(phones ? '✓ Your approver (' + label + '): app linked, ' + phones + ' phone(s) ready'
                         : '✗ Your approver (' + label + '): logged in, but their phone has no notification token. They must install the new app and open it once.');
     }
+    });
   } else lines.push('• Enter your Emp Code in the app to check your approver.');
   return { ok: true, sent: sent, report: lines.join('\n') };
 }
@@ -1525,11 +1624,18 @@ function inbox(req, s) {
 }
 
 /**
- * Who gets the approval notification: the approver's logged-in phones; Admin = everyone with Report Access ALL.
- * The approver is found by Emp Code in Employees (they linked it in the app) or by the Email column of the Master.
+ * Who gets the approval notification: the logged-in phones of every approver (ASM and RSM); Admin = everyone with Report Access ALL.
+ * An approver is found by Emp Code in Employees (they linked it in the app) or by the Email column of the Master.
  */
 function approverEmails(empCode, master) {
-  var ap = approverFor(empCode, master), list = employees(), out = [];
+  var out = [];
+  approversFor(empCode, master).forEach(function (ap) {
+    emailsOf(ap, master).forEach(function (e) { if (out.indexOf(e) < 0) out.push(e); });
+  });
+  return out;
+}
+function emailsOf(ap, master) {
+  var list = employees(), out = [];
   list.forEach(function (e) {
     var hit = ap.code ? e.empCode.toLowerCase() === ap.code.toLowerCase() : e.access === 'ALL';
     if (hit && out.indexOf(e.email) < 0) out.push(e.email);
@@ -1539,8 +1645,8 @@ function approverEmails(empCode, master) {
   return out;
 }
 
-function approverLabel(empCode, master) {
-  var ap = approverFor(empCode, master);
+function approverLabel(empCode, master) { return approversFor(empCode, master).map(labelOf).join(' / '); }
+function labelOf(ap) {
   return ap.code ? (ap.role ? ap.role + ' ' : '') + ap.name + ' (' + ap.code + ')' : 'HR / Admin';
 }
 

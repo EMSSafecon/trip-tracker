@@ -37,12 +37,13 @@ Remark · Email · Details`
 ## Approver checks and edits (ASM / RSM / Admin)
 In **Approvals** every expense shows everything: day status, HQ / EX-HQ / OS, travel mode, km × rate, each amount,
 bills with **View bill**, places, route, and earlier changes.
-- **✏️ Check & edit**: change working status (DA), meeting, night travel, and each bill's amount / remark
-  (or remove a bill). The **travel fare is locked** (km × rate and bus / train fare stay as claimed).
+- **✏️ Check & edit**: change the **km**, working status (DA), meeting, night travel, and each bill's amount / remark
+  (or remove a bill). New km = new travel fare (km × the rate of the claim), at once. A bus / train fare stays as claimed.
   The total updates while you type. **Save changes** keeps it waiting; **✓ Save & approve** does both.
 - Every change is written down (who, when, what, old total) and shown to the employee, the admin and in the export;
   the employee gets a notification.
-- VSO expenses go to the ASM, ASM expenses go to the RSM (each can edit what waits for them).
+- VSO expenses go to the ASM **and** the RSM, ASM expenses go to the RSM (each can edit what waits for them).
+- If the employee submits the day again before it is approved, the km come from the trips again.
 
 ## Working together: only one claim per day
 - Under **Working with**, a VSO picks Alone, his ASM or RSM. An ASM / RSM can also add any **team member**
@@ -93,13 +94,17 @@ The approver's decision (**Approved** / **Rejected**), name, time and reason go 
 
 | Who submits | Goes to |
 |---|---|
-| TVSO, VSO, TDE, Sr. VSO | ASM. No ASM: DRSM. No DRSM: RSM. None: Admin |
+| TVSO, VSO, TDE, Sr. VSO | ASM **and** RSM together. No ASM: DRSM and RSM. None: Admin |
 | TDM, ASM, Sr. ASM | RSM. No RSM: DRSM. None: Admin |
 
+- **One decision is enough.** When the ASM or the RSM approves (or rejects), it leaves both waiting lists. Both see it under
+  **Approved / rejected** in the Approvals tab with the name, for example "Approved by Amit (ASM)". The employee sees the name too,
+  and the **Approver** column of the sheet then shows who decided.
+- That list shows the decisions for the month on screen and the 10 days before it (the last 100).
 - **Admin** = anyone with `ALL` in `Report Access` of the **Employees** sheet (HR). Admin can approve everything.
 - The approver opens **Report & Expense** in the app (or the web link) and taps the **Approvals** tab:
   Approve, Reject (a reason is required) or Approve all.
-- RSM / DRSM also see, read only, everything in their team that is waiting with an ASM, and the whole team's calendar.
+- RSM / DRSM also see, read only, everything in their team that is waiting with others, and the whole team's calendar.
 - The employee sees Approved / Rejected on the calendar and the reason. A rejected day can be corrected and submitted again.
 - An expense can be changed until it is approved. After approval it is locked.
 
@@ -107,7 +112,7 @@ The approver's decision (**Approved** / **Rejected**), name, time and reason go 
 - Car is **not eligible** until approved. When an employee chooses a car, the app asks for a car request.
 - The first request needs a photo of the vehicle **RC** . It is attached only once;
   later requests need no photo. To let someone attach a new RC, clear their **RC Photo** cell in the **Employees** sheet.
-- The request goes to the same approver as expenses (above), and HR / Admin can approve it too.
+- The request goes to the same approvers as expenses (above), and HR / Admin can approve it too.
 - One approval = **8 car working days in that month**. When the 8 days are used, the employee requests again.
 - Requests are in the **CarRequests** sheet. To change 8 days, change `CAR_DAYS_PER_APPROVAL` in `Code.gs`.
 

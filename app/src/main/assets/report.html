@@ -251,6 +251,18 @@ function calcExpense(i, pol) {
            noTA: !ta, grandTotal: r2(fare + pub + (da || 0) + meet + night + bills) };
 }
 
+/**
+ * Travel fare after the approver corrected the km. The rate stays the one of the claim (Policy rate if it has none).
+ * i = {km, oldKm, fare, rate, travelMode, workingStatus}; when the km are not changed, the fare stays as claimed.
+ */
+function editedFare(i, pol) {
+  var km = Number(i.km) || 0, rate = Number(i.rate) || farePerKm(pol, i.travelMode);
+  if (km === (Number(i.oldKm) || 0)) return { km: km, rate: Number(i.rate) || 0, fare: r2(i.fare) };
+  km = Math.round(km);
+  var fare = i.travelMode !== 'Public Transport' && (i.workingStatus !== 'HQ' || TA_ON_HQ) ? r2(km * rate) : 0;
+  return { km: km, rate: fare ? rate : 0, fare: fare };
+}
+
 /** Policy km limits: travel beyond needs approval from the Regional Head */
 function limitNotes(pol, km, monthKm) {
   var n = [];
@@ -549,7 +561,7 @@ function drawExpense(d) {
   var box = $('exp'), x = d.exp, own = APP && d.email === me();
   var locked = x && (!x.fromApp || x.state === 'Approved');
   if (x && (!own || locked || !F)) {
-    var changed = x.fromApp && d.trips.length && Math.abs(x.km - d.km) > 0.05;
+    var changed = x.fromApp && d.trips.length && Math.abs((x.kmClaimed == null ? x.km : x.kmClaimed) - d.km) > 0.05;   // km corrected by the approver are not a change
     box.innerHTML = '<section class="card"><h2>Expense ' + (x.saving ? '<span class="tag Pending">Saving…</span>' : stateTag(x.state)) + '</h2>' +
       (x.state === 'Submitted' && x.approver ? '<p class="mut" style="margin:-4px 0 8px">Waiting for ' + esc(x.approver) + '</p>' : '') +
       (x.decided ? '<div class="msg ' + (x.decided.action === 'Rejected' ? 'bad' : 'ok') + '" style="margin-bottom:10px">' + esc(x.decided.action) + ' by ' + esc(x.decided.by) +
@@ -1144,8 +1156,32 @@ function drawApprovals() {
       (it.kind === 'car' ? 'Car request, ' + esc(it.month) : esc(niceDate(it.date)) + ' • ' + esc(it.workingStatus) + ' • ' + kms(it.km)) + '</div>' +
       '<div class="mut">With ' + esc(it.approver || 'Admin') + '</div></div>' + (it.kind === 'car' ? '' : '<b class="amt">' + rs(it.grandTotal) + '</b>') + '</div></section>';
   }).join('');
+  h += decidedHtml();
   $('main').innerHTML = h;
   if ($('why')) $('why').focus();
+}
+
+/** Decided in this team by the ASM, the RSM or Admin: everyone sees it, with the name of who decided */
+function decidedHtml() {
+  var list = R.decided || [], show = S.allDecided ? list : list.slice(0, 15);
+  if (!list.length) return '';
+  return '<h3 class="sec">Approved / rejected (' + list.length + ')</h3>' + show.map(function (it) {
+    var x = it.decided, ok = it.state === 'Approved', ed = (it.edits || []).map(function (e) { return e.what; }).join('; ');
+    return '<section class="card view"><div class="ah"><div class="av sm">' + esc((it.name || '?').split(' ').map(function (w) { return w[0]; }).join('').slice(0, 2).toUpperCase()) + '</div>' +
+      '<div style="flex:1;min-width:0"><b>' + esc(it.name) + '</b><div class="mut">' + esc(it.designation) + ' • ' +
+      (it.kind === 'car' ? 'Car request, ' + esc(it.month) : esc(niceDate(it.date)) + ' • ' + esc(it.workingStatus) + ' • ' + kms(it.km)) + '</div>' +
+      '<div class="' + stateCls(it.state) + '"><b>' + (ok ? '✓ ' : '✕ ') + esc(it.state) + (x.by ? ' by ' + esc(x.by) : '') + '</b>' + (x.at ? ' on ' + esc(x.at) : '') + '</div>' +
+      (x.remark ? '<div class="mut">Reason: ' + esc(x.remark) + '</div>' : '') + (ed ? '<div class="mut">✏️ ' + esc(ed) + '</div>' : '') + '</div>' +
+      (it.kind === 'car' ? '' : '<b class="amt">' + rs(it.grandTotal) + '</b>') + '</div></section>';
+  }).join('') + (show.length < list.length ? '<button class="btn" data-a="alldec">Show all ' + list.length + '</button>' : '');
+}
+/** The server's word on who decided: into the list above, off the waiting list, and into the calendar */
+function putDecided(list) {
+  var by = {};
+  (list || []).forEach(function (d) { by[d.id] = d; });
+  R.decided = (list || []).concat((R.decided || []).filter(function (d) { return !by[d.id]; }));
+  R.approvals = R.approvals.filter(function (a) { return !by[a.id]; });
+  R.expenses.forEach(function (e) { var d = by[e.id]; if (d) { e.state = d.state; e.decided = d.decided; e.approver = d.approver; } });
 }
 
 /** Taken off the list at once; put back if the server says no */
@@ -1157,28 +1193,40 @@ function decide(list, action, remark) {
   S.note = list.length + (list.length > 1 ? ' items ' : ' item ') + action.toLowerCase() + ' ✓';
   putCache(); drawApprovals();
   call('decide', { items: list.map(function (it) { return { kind: it.kind, id: it.id }; }), remark: remark || '', decision: action }, function (r) {
-    if (r.ok) return;
+    putDecided(r.decided);
+    if (r.ok) { if (r.note) S.note = r.done + ' ' + action.toLowerCase() + ' ✓ • ' + r.note; putCache(); if (S.tab === 'appr' && !S.open && S.editing == null && S.rejecting == null) drawApprovals(); return; }
+    var no = (r.decided || []).map(function (d) { return d.id; }), have = R.approvals.map(function (a) { return a.id; });
+    gone = gone.filter(function (it) { return no.indexOf(it.id) < 0 && have.indexOf(it.id) < 0; });
     R.approvals = R.approvals.concat(gone).sort(function (a, b) { return (a.date || a.month) < (b.date || b.month) ? -1 : 1; });
     S.note = ''; putCache(); if (S.tab === 'appr') drawApprovals(); alertMsg(r.error);
   });
 }
 
-// ------------------------------------------------------------------ approver checks and edits (all but the travel fare)
+// ------------------------------------------------------------------ approver checks and edits (km, status, allowances, bills)
 var E = null;
 function startEdit(n) {
   var it = R.approvals[n];
-  E = { n: n, ws: it.workingStatus || 'HQ', meeting: it.meetingAllow > 0, night: it.nightTravel > 0,
+  E = { n: n, km: it.km, ws: it.workingStatus || 'HQ', meeting: it.meetingAllow > 0, night: it.nightTravel > 0,
         bills: it.bills.map(function (b) { return { keep: b.n, amt: b.amt, remark: b.remark, photo: !!b.photo, del: false }; }) };
   S.editing = n; S.rejecting = null; drawApprovals();
   var c = $('ap' + n); if (c) c.scrollIntoView({ block: 'start' });
 }
 function editCalc(it) {
   var pol = it.policy || {};
-  var c = calcExpense({ km: it.km, travelMode: it.travelMode, workingStatus: E.ws, meeting: E.meeting && !!it.travelMode, night: E.night && !!it.travelMode,
+  var tf = editedFare({ km: E.km, oldKm: it.km, fare: it.travelFare, rate: it.rate, travelMode: it.travelMode, workingStatus: E.ws }, pol);
+  var c = calcExpense({ km: tf.km, travelMode: it.travelMode, workingStatus: E.ws, meeting: E.meeting && !!it.travelMode, night: E.night && !!it.travelMode,
     publicTransport: it.publicTransport, bills: E.bills.filter(function (b) { return !b.del; }) }, pol);
-  c.travelFare = it.travelFare; c.publicTransport = it.publicTransport;
-  c.grandTotal = r2(it.travelFare + it.publicTransport + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
+  c.km = tf.km; c.rate = tf.rate; c.showKm = !!it.travelMode;
+  c.travelFare = tf.fare; c.publicTransport = it.publicTransport;
+  c.grandTotal = r2(tf.fare + it.publicTransport + (c.da || 0) + c.meetingAllow + c.nightTravel + c.billsTotal);
   return c;
+}
+/** The amounts under the editor; worked out again with every change */
+function editTotals(it) {
+  var c = editCalc(it), auto = autoWorkingStatus(c.km, null);
+  return table(c, c.travelFare && c.rate ? c.km + ' km × ₹' + c.rate : '') +
+    (it.travelMode && c.km !== it.km ? '<div class="msg" style="margin-top:10px">KM ' + it.km + ' → ' + c.km + (it.travelMode === 'Public Transport' ? '. The ticket fare does not change.'
+      : ', travel fare ' + rs(it.travelFare) + ' → ' + rs(c.travelFare)) + (E.ws !== 'OS' && auto !== E.ws ? '<br>By km this day is ' + auto + ', but ' + esc(E.ws) + ' is selected. Please check the working status.' : '') + '</div>' : '');
 }
 function editorHtml(it, n) {
   var pol = it.policy || {}, moving = !!it.travelMode;
@@ -1186,8 +1234,9 @@ function editorHtml(it, n) {
   var tog = function (k, icon, lab, amt) {
     return '<button type="button" class="tog" data-a="etog" data-k="' + k + '" aria-pressed="' + !!E[k] + '"><span class="ti">' + icon + '</span><span class="tx">' + lab + '</span><b>' + amt + '</b><span class="ck">' + (E[k] ? '✓' : '') + '</span></button>';
   };
-  return '<div class="editor"><p class="lab" style="margin-top:12px">✏️ Check and correct. The travel fare stays as claimed.</p>' +
-    '<div class="lock">🔒 Travel fare <b>' + rs(it.travelFare + it.publicTransport) + '</b> <span class="mut">' + (moving ? esc(it.travelMode) + ', ' + kms(it.km) + (it.rate ? ' × ₹' + it.rate : '') : 'no travel') + '</span></div>' +
+  return '<div class="editor"><p class="lab" style="margin-top:12px">✏️ Check and correct.' + (moving ? ' When you change the km, the travel fare is worked out again.' : '') + '</p>' +
+    (moving ? '<label class="fld"><span>KM <span class="mut">(' + esc(it.travelMode) + (it.travelMode === 'Public Transport' ? ', ticket ' + rs(it.publicTransport) : ', ₹' + (it.rate || farePerKm(pol, it.travelMode)) + '/km') +
+      ', claimed ' + (it.kmClaimed == null ? it.km : it.kmClaimed) + ' km)</span></span><input id="ekm" type="number" inputmode="numeric" min="0" max="2000" step="1" value="' + esc(E.km) + '"></label>' : '') +
     (moving ? '<span class="lab" style="margin-top:12px">Working status</span><div class="chips">' + ['HQ', 'EX-HQ', 'OS'].map(function (v) {
       return chip('ews', v, E.ws === v, v + '<small>DA ' + rs(daFor(pol, v)) + '</small>'); }).join('') + '</div>' +
       '<div class="togs" style="margin-top:10px">' + tog('meeting', '🤝', 'Meeting', rs(pol.meeting)) + tog('night', '🌙', 'Night travel', rs(pol.night)) + '</div>' : '') +
@@ -1198,20 +1247,22 @@ function editorHtml(it, n) {
         (b.del ? '' : '<div class="row"><input type="number" inputmode="decimal" min="0" step="0.01" aria-label="Bill amount" data-eb="' + i + '" data-ef="amt" value="' + esc(b.amt) + '">' +
           '<input aria-label="Bill remark" maxlength="200" data-eb="' + i + '" data-ef="remark" value="' + esc(b.remark) + '"></div>') + '</div>';
     }).join('') +
-    '<div id="etot">' + table(editCalc(it)) + '</div><div id="emsg"></div>' +
+    '<div id="etot">' + editTotals(it) + '</div><div id="emsg"></div>' +
     '<div class="row3" style="margin-top:12px"><button class="btn" data-a="ecancel">Cancel</button><button class="btn" data-a="esave" data-i="' + n + '">Save changes</button>' +
     '<button class="btn ok" data-a="esave" data-i="' + n + '" data-ap="1">✓ Save &amp; approve</button></div></div>';
 }
 function saveEdit(n, approve, btn) {
   var it = R.approvals[n];
+  if (it.travelMode && (String(E.km).trim() === '' || !(Number(E.km) >= 0 && Number(E.km) <= 2000))) { $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">Enter the km (0 to 2000).</div>'; return; }
   if (E.bills.some(function (b) { return !b.del && !(Number(b.amt) > 0); })) { $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">Every bill needs an amount (or remove it).</div>'; return; }
   [].slice.call(document.querySelectorAll('[data-a=esave],[data-a=ecancel]')).forEach(function (x) { x.disabled = true; });
   btn.textContent = 'Saving…';
-  call('editExpense', { id: it.id, workingStatus: E.ws, meeting: !!E.meeting, night: !!E.night, approve: !!approve,
+  call('editExpense', { id: it.id, km: it.travelMode ? Number(E.km) : undefined, workingStatus: E.ws, meeting: !!E.meeting, night: !!E.night, approve: !!approve,
     bills: E.bills.filter(function (b) { return !b.del; }).map(function (b) { return { keep: b.keep, amt: b.amt, remark: b.remark }; }) }, function (r) {
+    if (!r.ok && r.decided) { S.editing = null; E = null; S.note = ''; putDecided(r.decided); putCache(); drawApprovals(); alertMsg(r.error); return; }   // the other approver was faster
     if (!r.ok) { drawApprovals(); $('emsg').innerHTML = '<div class="msg bad" role="alert" style="margin-top:10px">' + esc(r.error) + '</div>'; return; }
     var x = Object.assign({}, r.expense, { kind: 'expense', policy: it.policy });
-    if (approve) R.approvals = R.approvals.filter(function (a) { return a.id !== it.id; });
+    if (approve) putDecided(r.decided);
     else R.approvals = R.approvals.map(function (a) { return a.id === it.id ? x : a; });
     R.expenses = R.expenses.filter(function (e) { return e.id !== x.id; }).concat(R.expenses.some(function (e) { return e.id === x.id; }) ? [x] : []);
     S.editing = null; E = null;
@@ -1345,6 +1396,7 @@ $('main').addEventListener('click', function (e) {
     call('exportSheet', { month: monthKey() }, function (r) { T.exp = r.ok ? r : { error: r.error || 'Could not make the sheet' }; draw(); });
   }
   else if (a === 'appr') decide([R.approvals[+b.dataset.i]], 'Approved', '');
+  else if (a === 'alldec') { S.allDecided = true; drawApprovals(); }
   else if (a === 'edit1') startEdit(+b.dataset.i);
   else if (a === 'ecancel') { S.editing = null; E = null; drawApprovals(); }
   else if (a === 'ews') { E.ws = b.dataset.v; drawApprovals(); }
@@ -1377,9 +1429,9 @@ $('main').addEventListener('keydown', function (e) {
 });
 $('main').addEventListener('input', function (e) {
   var t = e.target;
-  if (t.dataset.eb && E) {
-    E.bills[+t.dataset.eb][t.dataset.ef] = t.value;
-    var it = R.approvals[E.n]; if (it && $('etot')) $('etot').innerHTML = table(editCalc(it));
+  if ((t.dataset.eb || t.id === 'ekm') && E) {
+    if (t.id === 'ekm') E.km = t.value; else E.bills[+t.dataset.eb][t.dataset.ef] = t.value;
+    var it = R.approvals[E.n]; if (it && $('etot')) $('etot').innerHTML = editTotals(it);
     return;
   }
   if (t.id === 'tq' || t.id === 'dq') {

@@ -4,8 +4,8 @@ After this, notifications arrive instantly, even when the app is closed:
 
 | When | Who gets it | Tapping it opens |
 |---|---|---|
-| An expense is submitted | Its approver (ASM / DRSM / RSM, or HR if nobody) | Approvals |
-| A car request is sent | Its approver | Approvals |
+| An expense is submitted | Its approvers (a VSO's: ASM and RSM both; or HR if nobody) | Approvals |
+| A car request is sent | Its approvers | Approvals |
 | An expense or car request is approved / rejected | The employee (with the reason) | Calendar |
 | 9:00 AM, status not chosen or trip not started | The employee | App (list of statuses) |
 
